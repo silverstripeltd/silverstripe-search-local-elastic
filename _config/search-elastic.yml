@@ -1,0 +1,107 @@
+---
+Name: app-search-elastic
+After:
+  - '#forager-bifrost'
+  - '#discoverer-bifrost-factory'
+Only:
+  envvarset: 'SEARCH_ELASTIC_ENABLED'
+---
+# Local Elasticsearch translation layer.
+#
+# When SEARCH_ELASTIC_ENABLED is set, the two Bifröst SDK clients are rebuilt with
+# our PSR-18 client (ElasticTranslatingHttpClient) in place of Guzzle. Every Bifröst
+# request the module makes is then translated to Elasticsearch. The rest of the
+# forager/discoverer Bifrost modules run unchanged. BIFROST_ENDPOINT is repurposed
+# to point at the local ES server (e.g. http://localhost:9200); the API keys are
+# still required by the Bifröst client factories but ignored by our layer.
+SilverStripe\Core\Injector\Injector:
+  # PSR-17 factories used to build our PSR-7 responses.
+  Psr\Http\Message\ResponseFactoryInterface:
+    class: GuzzleHttp\Psr7\HttpFactory
+  Psr\Http\Message\StreamFactoryInterface:
+    class: GuzzleHttp\Psr7\HttpFactory
+
+  SilverStripe\SearchLocalElastic\Client\ElasticClient:
+    factory: SilverStripe\SearchLocalElastic\Client\ElasticClientFactory
+
+  SilverStripe\SearchLocalElastic\Http\PsrResponseFactory:
+    constructor:
+      responseFactory: '%$Psr\Http\Message\ResponseFactoryInterface'
+      streamFactory: '%$Psr\Http\Message\StreamFactoryInterface'
+
+  SilverStripe\SearchLocalElastic\Support\SchemaMapper:
+    constructor:
+      configuration: '%$SilverStripe\Forager\Service\IndexConfiguration'
+
+  SilverStripe\SearchLocalElastic\Translators\SearchTranslator:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
+
+  SilverStripe\SearchLocalElastic\Translators\SchemaTranslator:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
+      schemaMapper: '%$SilverStripe\SearchLocalElastic\Support\SchemaMapper'
+
+  SilverStripe\SearchLocalElastic\Translators\EnginesTranslator:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
+      schemaMapper: '%$SilverStripe\SearchLocalElastic\Support\SchemaMapper'
+      configuration: '%$SilverStripe\Forager\Service\IndexConfiguration'
+
+  SilverStripe\SearchLocalElastic\Translators\SettingsTranslator:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
+
+  SilverStripe\SearchLocalElastic\Translators\DocumentsTranslator:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
+
+  SilverStripe\SearchLocalElastic\Translators\QuerySuggestionTranslator:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
+
+  SilverStripe\SearchLocalElastic\Translators\SpellingSuggestionTranslator:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
+
+  SilverStripe\SearchLocalElastic\Translators\SynonymsTranslator:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
+
+  SilverStripe\SearchLocalElastic\ElasticTranslatingHttpClient:
+    constructor:
+      responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
+      translators:
+        - '%$SilverStripe\SearchLocalElastic\Translators\SchemaTranslator'
+        - '%$SilverStripe\SearchLocalElastic\Translators\EnginesTranslator'
+        - '%$SilverStripe\SearchLocalElastic\Translators\SettingsTranslator'
+        - '%$SilverStripe\SearchLocalElastic\Translators\DocumentsTranslator'
+        - '%$SilverStripe\SearchLocalElastic\Translators\QuerySuggestionTranslator'
+        - '%$SilverStripe\SearchLocalElastic\Translators\SpellingSuggestionTranslator'
+        - '%$SilverStripe\SearchLocalElastic\Translators\SynonymsTranslator'
+        - '%$SilverStripe\SearchLocalElastic\Translators\SearchTranslator'
+
+  # Rebuild the Bifröst SDK clients with our translating transport. Full
+  # redefinitions (not partial overrides) so behaviour is deterministic regardless
+  # of config-merge semantics.
+  Silverstripe\Search\Client\Client.managementClient:
+    factory: SilverStripe\ForagerBifrost\Service\ClientFactory
+    constructor:
+      host: '`BIFROST_ENDPOINT`'
+      token: '`BIFROST_MANAGEMENT_API_KEY`'
+      httpClient: '%$SilverStripe\SearchLocalElastic\ElasticTranslatingHttpClient'
+
+  Silverstripe\Search\Client\Client.searchClient:
+    factory: SilverStripe\DiscovererBifrost\Service\ClientFactory
+    constructor:
+      host: '`BIFROST_ENDPOINT`'
+      token: '`BIFROST_QUERY_API_KEY`'
+      httpClient: '%$SilverStripe\SearchLocalElastic\ElasticTranslatingHttpClient'

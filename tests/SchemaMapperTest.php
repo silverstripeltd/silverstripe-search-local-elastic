@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+namespace SilverStripe\SearchLocalElastic\Tests;
+
+use SilverStripe\SearchLocalElastic\Support\SchemaMapper;
+use SilverStripe\Core\Config\Config;
+use SilverStripe\Dev\SapphireTest;
+use SilverStripe\Forager\Service\IndexConfiguration;
+
+/**
+ * Asserts the ES index definition {@see SchemaMapper} produces for each field type
+ * (text/date/number, plus a project-configured `keyword_fields` entry) and that the
+ * trigram shingle analyzer is wired into the index settings.
+ *
+ * @internal
+ */
+class SchemaMapperTest extends SapphireTest
+{
+
+    // phpcs:disable SlevomatCodingStandard.TypeHints.PropertyTypeHint.MissingNativeTypeHint
+    protected $usesDatabase = false;
+    // phpcs:enable
+
+    private const string SUFFIX = 'main';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // A minimal single-class index configuration exercising each mapped type.
+        Config::modify()->set(IndexConfiguration::class, 'indexes', [
+            self::SUFFIX => [
+                'includeClasses' => [
+                    \Page::class => [
+                        'fields' => [
+                            'title' => true,
+                            'created' => ['options' => ['type' => 'date']],
+                            'rank' => ['options' => ['type' => 'number']],
+                            'category' => true,
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+    }
+
+    private function mapper(): SchemaMapper
+    {
+        // A real IndexConfiguration with a fixed prefix so environmentizeIndex is
+        // deterministic (circleci-main), avoiding reliance on env vars.
+        return new SchemaMapper(new IndexConfiguration('circleci'));
+    }
+
+    public function testTextFieldGetsSubFields(): void
+    {
+        $properties = $this->mapper()->indexDefinition(self::SUFFIX)['mappings']['properties'];
+
+        $this->assertSame('text', $properties['title']['type']);
+        $this->assertSame('keyword', $properties['title']['fields']['keyword']['type']);
+        $this->assertSame(256, $properties['title']['fields']['keyword']['ignore_above']);
+        $this->assertSame('search_as_you_type', $properties['title']['fields']['suggest']['type']);
+        $this->assertSame('text', $properties['title']['fields']['trigram']['type']);
+        $this->assertSame('trigram', $properties['title']['fields']['trigram']['analyzer']);
+    }
+
+    public function testDateAndNumberFields(): void
+    {
+        $properties = $this->mapper()->indexDefinition(self::SUFFIX)['mappings']['properties'];
+
+        $this->assertSame(['type' => 'date'], $properties['created']);
+        $this->assertSame(['type' => 'double'], $properties['rank']);
+    }
+
+    public function testConfiguredKeywordFieldIsMappedAsKeyword(): void
+    {
+        // The module hardcodes no field names; a project opts a field into `keyword`.
+        Config::modify()->set(SchemaMapper::class, 'keyword_fields', ['category']);
+
+        $properties = $this->mapper()->indexDefinition(self::SUFFIX)['mappings']['properties'];
+
+        $this->assertSame(['type' => 'keyword'], $properties['category']);
+        // A field NOT listed stays an analysed text field with sub-fields.
+        $this->assertSame('text', $properties['title']['type']);
+    }
+
+    public function testFieldsAreTextByDefaultWhenNoKeywordFieldsConfigured(): void
+    {
+        $properties = $this->mapper()->indexDefinition(self::SUFFIX)['mappings']['properties'];
+
+        // No keyword_fields configured => even an identity-looking field is text.
+        $this->assertSame('text', $properties['category']['type']);
+    }
+
+    public function testTrigramAnalyzerIsConfigured(): void
+    {
+        $settings = $this->mapper()->indexDefinition(self::SUFFIX)['settings'];
+
+        $this->assertSame('shingle', $settings['analysis']['filter']['trigram']['type']);
+        $this->assertSame(2, $settings['analysis']['filter']['trigram']['min_shingle_size']);
+        $this->assertSame(3, $settings['analysis']['filter']['trigram']['max_shingle_size']);
+        $this->assertSame('custom', $settings['analysis']['analyzer']['trigram']['type']);
+        $this->assertSame('standard', $settings['analysis']['analyzer']['trigram']['tokenizer']);
+        $this->assertSame(['lowercase', 'trigram'], $settings['analysis']['analyzer']['trigram']['filter']);
+    }
+
+    public function testResolveSuffixMatchesEnvironmentisedEngineCaseInsensitively(): void
+    {
+        $mapper = $this->mapper();
+
+        $this->assertSame(self::SUFFIX, $mapper->resolveSuffix('circleci-main'));
+        $this->assertSame(self::SUFFIX, $mapper->resolveSuffix('CircleCI-Main'));
+        $this->assertNull($mapper->resolveSuffix('circleci-nope'));
+    }
+
+}
