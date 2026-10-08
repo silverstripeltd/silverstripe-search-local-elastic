@@ -117,9 +117,13 @@ class SearchTranslator implements EndpointTranslator
 
     private const string ES_REQUIRE_FIELD_MATCH = 'require_field_match';
 
+    /**
+     * Without a schema mapper, sort fields are passed to ES unchanged.
+     */
     public function __construct(
         private readonly PsrResponseFactory $responseFactory,
         private readonly ElasticClient $client,
+        private readonly ?SchemaMapper $schemaMapper = null,
     ) {
     }
 
@@ -133,7 +137,7 @@ class SearchTranslator implements EndpointTranslator
         $engine = (string) $route->getEngine();
         $payload = $this->decodePayload($request);
 
-        $esResponse = $this->client->search(IndexNaming::toIndex($engine), $this->buildQuery($payload));
+        $esResponse = $this->client->search(IndexNaming::toIndex($engine), $this->buildQuery($engine, $payload));
 
         return $this->responseFactory->json($this->mapResponse($engine, $payload, $esResponse));
     }
@@ -164,7 +168,7 @@ class SearchTranslator implements EndpointTranslator
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    private function buildQuery(array $payload): array
+    private function buildQuery(string $engine, array $payload): array
     {
         $size = (int) ($payload['page']['size'] ?? self::DEFAULT_PAGE_SIZE);
         $current = max(1, (int) ($payload['page']['current'] ?? 1));
@@ -175,7 +179,7 @@ class SearchTranslator implements EndpointTranslator
             'query' => ['bool' => $this->buildBool($payload)],
         ];
 
-        $sort = $this->buildSort($payload);
+        $sort = $this->buildSort($engine, $payload);
 
         if ($sort) {
             $body['sort'] = $sort;
@@ -381,13 +385,34 @@ class SearchTranslator implements EndpointTranslator
     private function buildBool(array $payload): array
     {
         $bool = ['must' => [$this->buildMatch($payload)]];
-
         $filters = is_array($payload['filters'] ?? null) ? $payload['filters'] : [];
+
+        return $this->addFilters($bool, $filters);
+    }
+
+    /**
+     * Add a Bifröst `all`/`any`/`none` filter block to an ES bool clause. An entry that is
+     * itself such a block (a nested Criteria) becomes a nested bool clause.
+     *
+     * @param array<string, mixed> $bool
+     * @param array<string, mixed> $filters
+     * @return array<string, mixed>
+     */
+    private function addFilters(array $bool, array $filters): array
+    {
         $map = ['all' => 'filter', 'any' => 'should', 'none' => 'must_not'];
 
         foreach ($map as $bifrostKey => $esKey) {
             foreach (($filters[$bifrostKey] ?? []) as $entry) {
-                foreach ((array) $entry as $field => $value) {
+                $entry = (array) $entry;
+
+                if ($this->isFilterGroup($entry)) {
+                    $bool[$esKey][] = ['bool' => (object) $this->addFilters([], $entry)];
+
+                    continue;
+                }
+
+                foreach ($entry as $field => $value) {
                     $bool[$esKey][] = $this->buildFilterClause((string) $field, $value);
                 }
             }
@@ -398,6 +423,16 @@ class SearchTranslator implements EndpointTranslator
         }
 
         return $bool;
+    }
+
+    /**
+     * Whether a filter entry is a nested `all`/`any`/`none` block rather than a field clause.
+     *
+     * @param array<string, mixed> $entry
+     */
+    private function isFilterGroup(array $entry): bool
+    {
+        return $entry !== [] && array_diff(array_keys($entry), ['all', 'any', 'none']) === [];
     }
 
     /**
@@ -479,13 +514,14 @@ class SearchTranslator implements EndpointTranslator
      * @param array<string, mixed> $payload
      * @return list<array<string, string>>
      */
-    private function buildSort(array $payload): array
+    private function buildSort(string $engine, array $payload): array
     {
         $sort = [];
 
         foreach (($payload['sort'] ?? []) as $entry) {
             foreach ((array) $entry as $field => $direction) {
-                $sort[] = [(string) $field => strtolower((string) $direction)];
+                $sortField = $this->schemaMapper?->sortField($engine, (string) $field) ?? (string) $field;
+                $sort[] = [$sortField => strtolower((string) $direction)];
             }
         }
 

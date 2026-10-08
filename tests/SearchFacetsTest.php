@@ -23,6 +23,7 @@ use SilverStripe\Dev\SapphireTest;
 use SilverStripe\Discoverer\Query\Query;
 use SilverStripe\Discoverer\Service\Results\Results;
 use SilverStripe\DiscovererBifrost\Processors\SearchResultsProcessor;
+use SilverStripe\Forager\Service\IndexConfiguration;
 use Silverstripe\Search\Client\Client as BifrostClient;
 use Silverstripe\Search\Client\Model\SearchRequest;
 
@@ -77,6 +78,36 @@ class SearchFacetsTest extends SapphireTest
             $expectedFields,
             $esBody['query']['bool']['must'][0]['multi_match']['fields'],
         );
+    }
+
+    public function testSortOnATextFieldUsesItsKeywordSubField(): void
+    {
+        Config::modify()->set(IndexConfiguration::class, 'indexes', [
+            'main' => [
+                'includeClasses' => [
+                    \Page::class => [
+                        'fields' => [
+                            'title' => true,
+                            'rank' => ['options' => ['type' => 'number']],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+
+        $esBody = $this->translateAndCapture(
+            ['query' => '', 'sort' => [['title' => 'asc'], ['rank' => 'desc']]],
+            new SchemaMapper(new IndexConfiguration('circleci')),
+        );
+
+        $this->assertSame([['title.keyword' => 'asc'], ['rank' => 'desc']], $esBody['sort']);
+    }
+
+    public function testSortIsPassedThroughWithoutASchemaMapper(): void
+    {
+        $esBody = $this->translateAndCapture(['query' => '', 'sort' => [['title' => 'ASC']]]);
+
+        $this->assertSame([['title' => 'asc']], $esBody['sort']);
     }
 
     public function testAbsentSearchFieldsDefaultsToAllFields(): void
@@ -293,7 +324,7 @@ class SearchFacetsTest extends SapphireTest
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    private function translateAndCapture(array $payload): array
+    private function translateAndCapture(array $payload, ?SchemaMapper $schemaMapper = null): array
     {
         $capturedEsRequest = null;
         $mock = new MockHandler([
@@ -313,7 +344,7 @@ class SearchFacetsTest extends SapphireTest
         $elasticClient = new ElasticClient(new GuzzleClient(['handler' => $stack, 'http_errors' => false]));
         $httpFactory = new HttpFactory();
         $responseFactory = new PsrResponseFactory($httpFactory, $httpFactory);
-        $translator = new SearchTranslator($responseFactory, $elasticClient);
+        $translator = new SearchTranslator($responseFactory, $elasticClient, $schemaMapper);
 
         $request = new Request(
             'POST',

@@ -199,4 +199,65 @@ class SearchSeamTest extends SapphireTest
         );
     }
 
+    public function testNestedFilterGroupsBecomeNestedBoolClauses(): void
+    {
+        $capturedEsRequest = null;
+        $mock = new MockHandler([
+            new GuzzleResponse(200, ['Content-Type' => 'application/json'], (string) json_encode([
+                'hits' => ['total' => ['value' => 0], 'hits' => []],
+            ])),
+        ]);
+        $stack = HandlerStack::create($mock);
+        $stack->push(function (callable $handler) use (&$capturedEsRequest) {
+            return function ($request, array $options) use ($handler, &$capturedEsRequest) {
+                $capturedEsRequest = $request;
+
+                return $handler($request, $options);
+            };
+        });
+
+        $elasticClient = new ElasticClient(new GuzzleClient(['handler' => $stack, 'http_errors' => false]));
+        $httpFactory = new HttpFactory();
+        $responseFactory = new PsrResponseFactory($httpFactory, $httpFactory);
+        $translator = new SearchTranslator($responseFactory, $elasticClient);
+
+        // The body the module produces for two Query::filterAny() calls: each becomes a
+        // nested Criteria inside the top-level `all`, and empty blocks are still sent.
+        $body = (string) json_encode([
+            'query' => '',
+            'filters' => [
+                'all' => [
+                    ['all' => [], 'any' => [['record_id' => '39']], 'none' => []],
+                    ['all' => [], 'any' => [['viewer_member_id' => 0], ['viewer_member_id' => 4]], 'none' => []],
+                    ['all' => [], 'any' => [], 'none' => []],
+                ],
+                'any' => [],
+                'none' => [],
+            ],
+        ]);
+        $request = new Request('POST', '/api/v1/circleci-main/search', ['Content-Type' => 'application/json'], $body);
+
+        $translator->translate(RequestRoute::fromRequest($request), $request);
+
+        $esBody = json_decode((string) $capturedEsRequest->getBody(), true);
+        $this->assertSame(
+            [
+                ['bool' => [
+                    'should' => [['term' => ['record_id' => '39']]],
+                    'minimum_should_match' => 1,
+                ]],
+                ['bool' => [
+                    'should' => [
+                        ['term' => ['viewer_member_id' => 0]],
+                        ['term' => ['viewer_member_id' => 4]],
+                    ],
+                    'minimum_should_match' => 1,
+                ]],
+                ['bool' => []],
+            ],
+            $esBody['query']['bool']['filter'],
+        );
+        $this->assertArrayNotHasKey('should', $esBody['query']['bool']);
+    }
+
 }

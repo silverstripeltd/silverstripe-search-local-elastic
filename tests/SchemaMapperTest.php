@@ -85,6 +85,25 @@ class SchemaMapperTest extends SapphireTest
         $this->assertSame('text', $properties['title']['type']);
     }
 
+    public function testSortFieldUsesTheKeywordSubFieldOfTextFieldsOnly(): void
+    {
+        Config::modify()->set(SchemaMapper::class, 'keyword_fields', ['category']);
+        $mapper = $this->mapper();
+
+        $this->assertSame('title.keyword', $mapper->sortField('circleci-main', 'title'));
+        $this->assertSame('created', $mapper->sortField('circleci-main', 'created'));
+        $this->assertSame('rank', $mapper->sortField('circleci-main', 'rank'));
+        $this->assertSame('category', $mapper->sortField('circleci-main', 'category'));
+    }
+
+    public function testSortFieldLeavesUnknownFieldsAndEnginesUnchanged(): void
+    {
+        $mapper = $this->mapper();
+
+        $this->assertSame('_score', $mapper->sortField('circleci-main', '_score'));
+        $this->assertSame('title', $mapper->sortField('other-main', 'title'));
+    }
+
     public function testFieldsAreTextByDefaultWhenNoKeywordFieldsConfigured(): void
     {
         $properties = $this->mapper()->indexDefinition(self::SUFFIX)['mappings']['properties'];
