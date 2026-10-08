@@ -38,6 +38,8 @@ class SchemaMapper
 
     private const int KEYWORD_IGNORE_ABOVE = 256;
 
+    private const string KEYWORD_SUB_FIELD = '.keyword';
+
     /**
      * Search field names the consuming project wants mapped as ES `keyword`
      * (instead of the default analysed `text` + sub-fields), so exact-match `term`
@@ -88,6 +90,37 @@ class SchemaMapper
         }
 
         return null;
+    }
+
+    /**
+     * The ES field to sort a configured field on for the given engine: a text field's
+     * `keyword` sub-field, since ES cannot sort analysed text, or the field itself.
+     * A field or engine this configuration does not know is returned unchanged.
+     */
+    public function sortField(string $engine, string $field): string
+    {
+        if (in_array($field, $this->config()->get('keyword_fields'), true)) {
+            return $field;
+        }
+
+        $suffix = $this->resolveSuffix($engine);
+        $indexData = $suffix === null ? null : $this->configuration->getIndexDataForSuffix($suffix);
+
+        if ($indexData === null) {
+            return $field;
+        }
+
+        foreach ($indexData->getFields() as $configuredField) {
+            if ($configuredField->getSearchFieldName() !== $field) {
+                continue;
+            }
+
+            $type = (string) ($configuredField->getOption(self::FIELD_TYPE_OPTION) ?? self::TYPE_TEXT);
+
+            return $type === self::TYPE_TEXT ? $field . self::KEYWORD_SUB_FIELD : $field;
+        }
+
+        return $field;
     }
 
     /**
