@@ -42,8 +42,8 @@ class SchemaMapper
 
     /**
      * Search field names the consuming project wants mapped as ES `keyword`
-     * (instead of the default analysed `text` + sub-fields), so exact-match `term`
-     * filters and value facets work on them. Empty by default — the module makes no
+     * (instead of the default analysed `text` + sub-fields), for identity fields that
+     * are never searched as full text. Empty by default — the module makes no
      * assumptions about the project's fields; configure per project, e.g.:
      *
      * ```yaml
@@ -93,11 +93,12 @@ class SchemaMapper
     }
 
     /**
-     * The ES field to sort a configured field on for the given engine: a text field's
-     * `keyword` sub-field, since ES cannot sort analysed text, or the field itself.
-     * A field or engine this configuration does not know is returned unchanged.
+     * The ES field to sort or exact-match filter a configured field on for the given
+     * engine: a text field's `keyword` sub-field, since analysed text can be neither
+     * sorted nor matched whole by a `term` query, or the field itself. A field or
+     * engine this configuration does not know is returned unchanged.
      */
-    public function sortField(string $engine, string $field): string
+    public function exactMatchField(string $engine, string $field): string
     {
         if (in_array($field, $this->config()->get('keyword_fields'), true)) {
             return $field;

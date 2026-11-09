@@ -105,8 +105,12 @@ before the end-to-end tests — no hosted engine, no API-key harvesting.
 | `date` | `date` |
 | `number` | `double` |
 | `geolocation` | `geo_point` |
-| fields listed in `keyword_fields` (empty by default; configure per project) | `keyword` — so exact-match `term` filters and value facets work |
+| fields listed in `keyword_fields` (empty by default; configure per project) | `keyword` — stored and matched as-is, with no full-text analysis |
 | everything else (text) | `text` + `keyword`, `suggest` (`search_as_you_type`), `trigram` (shingle) sub-fields |
+
+Exact-match filters, sorts and value facets on a text field use its `keyword` sub-field, so a
+filter such as `Criterion::EQUAL` against `"Bay of Plenty"` matches the whole stored value
+while the field stays searchable as full text.
 
 Nothing about the consuming project's schema is hardcoded. To make an identity/exact-match
 field (e.g. a tenancy or isolation field) map as `keyword`, configure it in the project:

@@ -110,6 +110,106 @@ class SearchFacetsTest extends SapphireTest
         $this->assertSame([['title' => 'asc']], $esBody['sort']);
     }
 
+    public function testExactMatchFiltersOnATextFieldUseItsKeywordSubField(): void
+    {
+        $this->configureFilterFields();
+
+        $esBody = $this->translateAndCapture(
+            [
+                'query' => '',
+                'filters' => [
+                    'all' => [
+                        ['title' => 'Bay of Plenty'],
+                        ['category' => ['Auckland', 'Te Reo Māori']],
+                        ['rank' => 5],
+                    ],
+                    'any' => [],
+                    'none' => [['title' => 'Archived']],
+                ],
+            ],
+            new SchemaMapper(new IndexConfiguration('circleci')),
+        );
+
+        $this->assertSame(
+            [
+                ['term' => ['title.keyword' => 'Bay of Plenty']],
+                ['terms' => ['category.keyword' => ['Auckland', 'Te Reo Māori']]],
+                ['term' => ['rank' => 5]],
+            ],
+            $esBody['query']['bool']['filter'],
+        );
+        $this->assertSame([['term' => ['title.keyword' => 'Archived']]], $esBody['query']['bool']['must_not']);
+    }
+
+    public function testExactMatchFiltersInsideNestedGroupsUseTheKeywordSubField(): void
+    {
+        $this->configureFilterFields();
+
+        $esBody = $this->translateAndCapture(
+            [
+                'query' => '',
+                'filters' => [
+                    'all' => [
+                        ['all' => [], 'any' => [['title' => 'Family Law'], ['rank' => 3]], 'none' => []],
+                    ],
+                    'any' => [],
+                    'none' => [],
+                ],
+            ],
+            new SchemaMapper(new IndexConfiguration('circleci')),
+        );
+
+        $this->assertSame(
+            [
+                ['bool' => [
+                    'should' => [
+                        ['term' => ['title.keyword' => 'Family Law']],
+                        ['term' => ['rank' => 3]],
+                    ],
+                    'minimum_should_match' => 1,
+                ]],
+            ],
+            $esBody['query']['bool']['filter'],
+        );
+    }
+
+    public function testExactMatchFilterOnAConfiguredKeywordFieldUsesTheFieldItself(): void
+    {
+        $this->configureFilterFields();
+        Config::modify()->set(SchemaMapper::class, 'keyword_fields', ['category']);
+
+        $esBody = $this->translateAndCapture(
+            ['query' => '', 'filters' => ['all' => [['category' => 'Auckland']]]],
+            new SchemaMapper(new IndexConfiguration('circleci')),
+        );
+
+        $this->assertSame([['term' => ['category' => 'Auckland']]], $esBody['query']['bool']['filter']);
+    }
+
+    public function testRangeFilterKeepsTheFieldAsGiven(): void
+    {
+        $this->configureFilterFields();
+
+        $esBody = $this->translateAndCapture(
+            ['query' => '', 'filters' => ['all' => [['rank' => ['from' => 1, 'to' => 5]]]]],
+            new SchemaMapper(new IndexConfiguration('circleci')),
+        );
+
+        $this->assertSame(
+            [['range' => ['rank' => ['gte' => 1, 'lt' => 5]]]],
+            $esBody['query']['bool']['filter'],
+        );
+    }
+
+    public function testFilterFieldIsPassedThroughWithoutASchemaMapper(): void
+    {
+        $esBody = $this->translateAndCapture(
+            ['query' => '', 'filters' => ['all' => [['title' => 'Bay of Plenty']]]],
+        );
+
+        $this->assertSame([['term' => ['title' => 'Bay of Plenty']]], $esBody['query']['bool']['filter']);
+    }
+
     public function testAbsentSearchFieldsDefaultsToAllFields(): void
     {
         $esBody = $this->translateAndCapture(['query' => 'silverstripe']);
@@ -315,6 +415,26 @@ class SearchFacetsTest extends SapphireTest
         $this->assertSame(4, $data[0]->getCount());
         $this->assertSame(100, $data[1]->getFrom());
         $this->assertSame(1, $data[1]->getCount());
+    }
+
+    /**
+     * Configure an index with two text fields and a number field to filter on.
+     */
+    private function configureFilterFields(): void
+    {
+        Config::modify()->set(IndexConfiguration::class, 'indexes', [
+            'main' => [
+                'includeClasses' => [
+                    \Page::class => [
+                        'fields' => [
+                            'title' => true,
+                            'category' => true,
+                            'rank' => ['options' => ['type' => 'number']],
+                        ],
+                    ],
+                ],
+            ],
+        ]);
     }
 
     /**
