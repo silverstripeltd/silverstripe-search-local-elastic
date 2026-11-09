@@ -85,23 +85,23 @@ class SchemaMapperTest extends SapphireTest
         $this->assertSame('text', $properties['title']['type']);
     }
 
-    public function testSortFieldUsesTheKeywordSubFieldOfTextFieldsOnly(): void
+    public function testExactMatchFieldUsesTheKeywordSubFieldOfTextFieldsOnly(): void
     {
         Config::modify()->set(SchemaMapper::class, 'keyword_fields', ['category']);
         $mapper = $this->mapper();
 
-        $this->assertSame('title.keyword', $mapper->sortField('circleci-main', 'title'));
-        $this->assertSame('created', $mapper->sortField('circleci-main', 'created'));
-        $this->assertSame('rank', $mapper->sortField('circleci-main', 'rank'));
-        $this->assertSame('category', $mapper->sortField('circleci-main', 'category'));
+        $this->assertSame('title.keyword', $mapper->exactMatchField('circleci-main', 'title'));
+        $this->assertSame('created', $mapper->exactMatchField('circleci-main', 'created'));
+        $this->assertSame('rank', $mapper->exactMatchField('circleci-main', 'rank'));
+        $this->assertSame('category', $mapper->exactMatchField('circleci-main', 'category'));
     }
 
-    public function testSortFieldLeavesUnknownFieldsAndEnginesUnchanged(): void
+    public function testExactMatchFieldLeavesUnknownFieldsAndEnginesUnchanged(): void
     {
         $mapper = $this->mapper();
 
-        $this->assertSame('_score', $mapper->sortField('circleci-main', '_score'));
-        $this->assertSame('title', $mapper->sortField('other-main', 'title'));
+        $this->assertSame('_score', $mapper->exactMatchField('circleci-main', '_score'));
+        $this->assertSame('title', $mapper->exactMatchField('other-main', 'title'));
     }
 
     public function testFieldsAreTextByDefaultWhenNoKeywordFieldsConfigured(): void

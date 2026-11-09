@@ -118,7 +118,7 @@ class SearchTranslator implements EndpointTranslator
     private const string ES_REQUIRE_FIELD_MATCH = 'require_field_match';
 
     /**
-     * Without a schema mapper, sort fields are passed to ES unchanged.
+     * Without a schema mapper, sort and filter fields are passed to ES unchanged.
      */
     public function __construct(
         private readonly PsrResponseFactory $responseFactory,
@@ -176,7 +176,7 @@ class SearchTranslator implements EndpointTranslator
         $body = [
             'from' => ($current - 1) * $size,
             'size' => $size,
-            'query' => ['bool' => $this->buildBool($payload)],
+            'query' => ['bool' => $this->buildBool($engine, $payload)],
         ];
 
         $sort = $this->buildSort($engine, $payload);
@@ -382,12 +382,12 @@ class SearchTranslator implements EndpointTranslator
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
-    private function buildBool(array $payload): array
+    private function buildBool(string $engine, array $payload): array
     {
         $bool = ['must' => [$this->buildMatch($payload)]];
         $filters = is_array($payload['filters'] ?? null) ? $payload['filters'] : [];
 
-        return $this->addFilters($bool, $filters);
+        return $this->addFilters($engine, $bool, $filters);
     }
 
     /**
@@ -398,7 +398,7 @@ class SearchTranslator implements EndpointTranslator
      * @param array<string, mixed> $filters
      * @return array<string, mixed>
      */
-    private function addFilters(array $bool, array $filters): array
+    private function addFilters(string $engine, array $bool, array $filters): array
     {
         $map = ['all' => 'filter', 'any' => 'should', 'none' => 'must_not'];
 
@@ -407,13 +407,13 @@ class SearchTranslator implements EndpointTranslator
                 $entry = (array) $entry;
 
                 if ($this->isFilterGroup($entry)) {
-                    $bool[$esKey][] = ['bool' => (object) $this->addFilters([], $entry)];
+                    $bool[$esKey][] = ['bool' => (object) $this->addFilters($engine, [], $entry)];
 
                     continue;
                 }
 
                 foreach ($entry as $field => $value) {
-                    $bool[$esKey][] = $this->buildFilterClause((string) $field, $value);
+                    $bool[$esKey][] = $this->buildFilterClause($engine, (string) $field, $value);
                 }
             }
         }
@@ -487,9 +487,10 @@ class SearchTranslator implements EndpointTranslator
     /**
      * @return array<string, mixed>
      */
-    private function buildFilterClause(string $field, mixed $value): array
+    private function buildFilterClause(string $engine, string $field, mixed $value): array
     {
         if (is_array($value)) {
+            // Ranges apply to number and date fields, which are not analysed, so they keep the field as given.
             if (array_key_exists('from', $value) || array_key_exists('to', $value)) {
                 $range = [];
 
@@ -504,10 +505,19 @@ class SearchTranslator implements EndpointTranslator
                 return ['range' => [$field => $range]];
             }
 
-            return ['terms' => [$field => array_values($value)]];
+            return ['terms' => [$this->exactMatchField($engine, $field) => array_values($value)]];
         }
 
-        return ['term' => [$field => $value]];
+        return ['term' => [$this->exactMatchField($engine, $field) => $value]];
+    }
+
+    /**
+     * The ES field to sort or exact-match filter on, resolved through the schema mapper
+     * when there is one.
+     */
+    private function exactMatchField(string $engine, string $field): string
+    {
+        return $this->schemaMapper?->exactMatchField($engine, $field) ?? $field;
     }
 
     /**
@@ -520,8 +530,7 @@ class SearchTranslator implements EndpointTranslator
 
         foreach (($payload['sort'] ?? []) as $entry) {
             foreach ((array) $entry as $field => $direction) {
-                $sortField = $this->schemaMapper?->sortField($engine, (string) $field) ?? (string) $field;
-                $sort[] = [$sortField => strtolower((string) $direction)];
+                $sort[] = [$this->exactMatchField($engine, (string) $field) => strtolower((string) $direction)];
             }
         }
 
