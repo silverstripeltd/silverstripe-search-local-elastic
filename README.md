@@ -121,10 +121,78 @@ SilverStripe\SearchLocalElastic\Support\SchemaMapper:
     - my_identity_field
 ```
 
+## Boosts
+
+Query-time `boosts` on a search request are translated to an ES `function_score` query
+wrapping the normal query, with `score_mode` and `boost_mode` both `sum`: a matching value
+boost adds its `factor` to the document's relevance score, and a proximity boost adds up to its
+`factor`, scaled by the decay.
+
+| Boost type | Elasticsearch function |
+| --- | --- |
+| `value` | a `terms` filter with `weight` set to the factor. Values match the exact-match form of the field (the `keyword` sub-field for text fields, as in filters) |
+| `proximity` | a `gauss`, `exp` or `linear` decay (for `gaussian`, `exponential` or `linear`) on the field as given, with `origin` set to the centre, a `scale` and `weight` set to the factor |
+
+Several boosts on one field become separate functions. A request with no boosts (absent, `{}`
+or empty lists) produces exactly the query it did before.
+
+Hosted Bifröst sends no `scale`, but ES decay functions need one, so the module resolves it in
+this order, first match wins:
+
+1. `proximity_scales.<field>`: project config for one field.
+2. `proximity_scale_defaults.<type>`: project config for a field type (`number`, `date`, `geolocation`).
+3. The built-in scale:
+
+| Field type | Built-in scale |
+| --- | --- |
+| `number` | half the absolute centre, truncated to an integer, minimum `1` |
+| `date` | `30d` |
+| `geolocation` | `10km` |
+
+Both settings are optional and empty by default. The module is a `require-dev` dependency, so
+guard them so they are ignored where it is not installed:
+
+```yaml
+---
+Only:
+  classexists: SilverStripe\SearchLocalElastic\Support\SchemaMapper
+---
+SilverStripe\SearchLocalElastic\Support\SchemaMapper:
+  proximity_scales:
+    popularity: 10000
+    location: 2.5km
+  proximity_scale_defaults:
+    date: 14d
+```
+
+- Configured scales are sent to ES as given and are not checked; ES rejects a malformed one.
+- A malformed boost throws, so the search fails like an ES 400 rather than being silently
+  ignored. For example: an unknown `type`, a non-numeric `factor` or one outside 0 to 10, a
+  value boost with no `value`, a proximity boost with no `center` or an unknown `function`, a
+  proximity boost on a text or unconfigured field, or a non-numeric `center` on a number field.
+- `operation` is ignored, as it is by Bifröst.
+- Proximity boost fields must be defined in the index configuration, because the scale depends
+  on the field type.
+
+Two things to watch when relying on boost ordering:
+
+- A proximity boost used as a tie-breaker adds at most its factor. Value-boost tiers closer
+  together than that factor can reorder.
+- A decay that has fallen to near zero adds nothing, so documents beyond that distance tie and
+  come back in a fixed order. With `gaussian` that is about 5 scales from the centre; under the
+  built-in number rule that is any document more than about 2.5 times the centre away, which
+  with a centre low in the range ties much of the range. `linear` reaches zero at twice the
+  scale. A project that relies on proximity to reshuffle or order every document should set
+  `proximity_scales` for the field so the whole range sits within about 4 scales of any centre
+  (for a 0 to 100000 field, a scale of 25000 or more).
+
 ## Limitations
 
 - Relevance/ranking will not byte-match hosted Bifröst; this targets functional fidelity
-  for tests, not production search quality.
+  for tests, not production search quality. Absolute scores differ from hosted Bifröst; only
+  the relative order boosts produce is targeted.
+- Stored engine boosts (`/{engine}/field/{field}/boosts`) are not supported; only boosts sent
+  on the search request are.
 - Synonyms: CRUD is translated to the ES `_synonyms` API. Making synonyms actually affect
   search additionally requires wiring the index's search analyzer to the set
   (`synonym_graph` filter + `_reload_search_analyzers`), which is out of scope here.

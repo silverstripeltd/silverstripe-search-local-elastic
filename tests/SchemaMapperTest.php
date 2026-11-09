@@ -8,6 +8,7 @@ use SilverStripe\SearchLocalElastic\Support\SchemaMapper;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\Forager\Service\IndexConfiguration;
+use SilverStripe\SearchLocalElastic\Exception\ElasticSearchException;
 
 /**
  * Asserts the ES index definition {@see SchemaMapper} produces for each field type
@@ -39,6 +40,7 @@ class SchemaMapperTest extends SapphireTest
                             'created' => ['options' => ['type' => 'date']],
                             'rank' => ['options' => ['type' => 'number']],
                             'category' => true,
+                            'place' => ['options' => ['type' => 'geolocation']],
                         ],
                     ],
                 ],
@@ -131,6 +133,55 @@ class SchemaMapperTest extends SapphireTest
         $this->assertSame(self::SUFFIX, $mapper->resolveSuffix('circleci-main'));
         $this->assertSame(self::SUFFIX, $mapper->resolveSuffix('CircleCI-Main'));
         $this->assertNull($mapper->resolveSuffix('circleci-nope'));
+    }
+
+    public function testProximityScaleUsesTheFieldConfigFirst(): void
+    {
+        Config::modify()->set(SchemaMapper::class, 'proximity_scales', ['rank' => 7500]);
+        Config::modify()->set(SchemaMapper::class, 'proximity_scale_defaults', ['number' => 500]);
+
+        $this->assertSame(7500, $this->mapper()->proximityScale('circleci-main', 'rank', '100'));
+    }
+
+    public function testProximityScaleUsesTheTypeConfigWhenTheFieldHasNone(): void
+    {
+        Config::modify()->set(SchemaMapper::class, 'proximity_scale_defaults', ['date' => '14d']);
+
+        $this->assertSame('14d', $this->mapper()->proximityScale('circleci-main', 'created', 'now-7d'));
+        $this->assertSame(50, $this->mapper()->proximityScale('circleci-main', 'rank', '100'));
+    }
+
+    public function testProximityScaleFallsBackToTheBuiltInRuleForEachType(): void
+    {
+        $mapper = $this->mapper();
+
+        $this->assertSame(25000, $mapper->proximityScale('circleci-main', 'rank', '50000'));
+        $this->assertSame('30d', $mapper->proximityScale('circleci-main', 'created', 'now-7d'));
+        $this->assertSame('10km', $mapper->proximityScale('circleci-main', 'place', '-36.8,174.7'));
+    }
+
+    public function testProximityScaleNumberRuleFloorsTruncatesAndIgnoresSign(): void
+    {
+        $mapper = $this->mapper();
+
+        $this->assertSame(1, $mapper->proximityScale('circleci-main', 'rank', '0'));
+        $this->assertSame(1, $mapper->proximityScale('circleci-main', 'rank', '1'));
+        $this->assertSame(39670, $mapper->proximityScale('circleci-main', 'rank', '79341'));
+        $this->assertSame(150, $mapper->proximityScale('circleci-main', 'rank', '-300'));
+    }
+
+    public function testProximityScaleRejectsUnsuitableFieldsAndCentres(): void
+    {
+        $mapper = $this->mapper();
+
+        foreach ([['rank', 'abc'], ['title', '1'], ['missing', '1']] as [$field, $center]) {
+            try {
+                $mapper->proximityScale('circleci-main', $field, $center);
+                $this->fail(sprintf('Expected an exception for field "%s".', $field));
+            } catch (ElasticSearchException $e) {
+                $this->assertStringContainsString($field, $e->getMessage());
+            }
+        }
     }
 
 }
