@@ -15,7 +15,10 @@
     "require": {
         "php": ">=8.3",
         "silverstripe/framework": "*",
-        "silverstripe/silverstripe-search-sdk": "*",
+        "silverstripe/silverstripe-forager": "^2",
+        "silverstripe/silverstripe-forager-bifrost": "^2",
+        "silverstripe/silverstripe-discoverer-bifrost": "^3",
+        "silverstripe/silverstripe-search-client-php": "^1",
         "guzzlehttp/guzzle": "^7",
         "guzzlehttp/psr7": "^2"
     },
