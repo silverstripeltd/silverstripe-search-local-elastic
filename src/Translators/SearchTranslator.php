@@ -465,7 +465,8 @@ class SearchTranslator implements EndpointTranslator
     {
         $query = (string) ($payload['query'] ?? '');
 
-        if ($query === '') {
+        // A whitespace-only query is a browse, as Bifröst treats it, not a search for a space.
+        if (trim($query) === '') {
             return ['match_all' => (object) []];
         }
 
