@@ -4,6 +4,7 @@ namespace SilverStripe\SearchLocalElastic\Support;
 
 use SilverStripe\Core\Config\Configurable;
 use SilverStripe\Forager\Service\IndexConfiguration;
+use SilverStripe\SearchLocalElastic\Exception\ElasticSearchException;
 
 /**
  * Turns a Bifröst index suffix's configured fields into an Elasticsearch index
@@ -40,6 +41,10 @@ class SchemaMapper
 
     private const string KEYWORD_SUB_FIELD = '.keyword';
 
+    private const string DEFAULT_DATE_SCALE = '30d';
+
+    private const string DEFAULT_GEOLOCATION_SCALE = '10km';
+
     /**
      * Search field names the consuming project wants mapped as ES `keyword`
      * (instead of the default analysed `text` + sub-fields), for identity fields that
@@ -55,6 +60,46 @@ class SchemaMapper
      * @var string[]
      */
     private static array $keyword_fields = [];
+
+    /**
+     * Proximity boost scales per field name, overriding every other scale for that field.
+     * Values are passed to Elasticsearch exactly as given (a number, or a distance or
+     * duration string such as `10km` or `30d`). Set this when distant documents tie. Empty by default; configure per project, e.g.:
+     *
+     * ```yaml
+     * ---
+     * Only:
+     *   classexists: 'SilverStripe\SearchLocalElastic\Support\SchemaMapper'
+     * ---
+     * SilverStripe\SearchLocalElastic\Support\SchemaMapper:
+     *   proximity_scales:
+     *     popularity: 10000
+     *     location: 2.5km
+     * ```
+     *
+     * @var array<string, int|float|string>
+     */
+    private static array $proximity_scales = [];
+
+    /**
+     * Proximity boost scales per field type (`number`, `date`, `geolocation`), used when a
+     * field has no entry in `proximity_scales`. A type left out falls back to the built-in
+     * scale. Empty by default; configure per project, e.g.:
+     *
+     * ```yaml
+     * ---
+     * Only:
+     *   classexists: 'SilverStripe\SearchLocalElastic\Support\SchemaMapper'
+     * ---
+     * SilverStripe\SearchLocalElastic\Support\SchemaMapper:
+     *   proximity_scale_defaults:
+     *     number: 500
+     *     date: 14d
+     * ```
+     *
+     * @var array<string, int|float|string>
+     */
+    private static array $proximity_scale_defaults = [];
 
     public function __construct(private readonly IndexConfiguration $configuration)
     {
@@ -104,24 +149,75 @@ class SchemaMapper
             return $field;
         }
 
+        $type = $this->configuredFieldType($engine, $field);
+
+        return $type === self::TYPE_TEXT ? $field . self::KEYWORD_SUB_FIELD : $field;
+    }
+
+    /**
+     * The scale of a proximity boost's decay function for a field and centre: the field's
+     * `proximity_scales` entry, else its type's `proximity_scale_defaults` entry, else the
+     * built-in scale. Configured scales are returned exactly as given.
+     *
+     * @param string $engine - the Bifröst engine name the search targets
+     * @param string $field - the configured field the boost applies to
+     * @param string $center - the boost's centre (origin) value
+     * @return int|float|string - the scale to send to Elasticsearch
+     * @throws ElasticSearchException - when the field is unknown or not a number, date or geolocation field,
+     *     or a number field's centre is not numeric
+     */
+    public function proximityScale(string $engine, string $field, string $center): int|float|string
+    {
+        $type = $this->configuredFieldType($engine, $field);
+
+        if ($type === null) {
+            throw new ElasticSearchException(
+                sprintf('Proximity boost on field "%s" needs a field defined in the index configuration.', $field),
+            );
+        }
+
+        if (!in_array($type, [self::TYPE_NUMBER, self::TYPE_DATE, self::TYPE_GEOLOCATION], true)) {
+            throw new ElasticSearchException(
+                sprintf('Proximity boost on field "%s" is not valid for a %s field.', $field, $type),
+            );
+        }
+
+        if ($type === self::TYPE_NUMBER && !is_numeric($center)) {
+            throw new ElasticSearchException(
+                sprintf('Proximity boost on number field "%s" has a non-numeric center "%s".', $field, $center),
+            );
+        }
+
+        $scales = $this->config()->get('proximity_scales') ?? [];
+        $defaults = $this->config()->get('proximity_scale_defaults') ?? [];
+
+        return $scales[$field] ?? $defaults[$type] ?? match ($type) {
+            self::TYPE_NUMBER => max(1, (int) floor(abs((float) $center) / 2)),
+            self::TYPE_DATE => self::DEFAULT_DATE_SCALE,
+            default => self::DEFAULT_GEOLOCATION_SCALE,
+        };
+    }
+
+    /**
+     * The forager field type (`text` when unset) the index configuration gives a field for
+     * the engine, or `null` when the engine or field is not configured.
+     */
+    private function configuredFieldType(string $engine, string $field): ?string
+    {
         $suffix = $this->resolveSuffix($engine);
         $indexData = $suffix === null ? null : $this->configuration->getIndexDataForSuffix($suffix);
 
         if ($indexData === null) {
-            return $field;
+            return null;
         }
 
         foreach ($indexData->getFields() as $configuredField) {
-            if ($configuredField->getSearchFieldName() !== $field) {
-                continue;
+            if ($configuredField->getSearchFieldName() === $field) {
+                return (string) ($configuredField->getOption(self::FIELD_TYPE_OPTION) ?? self::TYPE_TEXT);
             }
-
-            $type = (string) ($configuredField->getOption(self::FIELD_TYPE_OPTION) ?? self::TYPE_TEXT);
-
-            return $type === self::TYPE_TEXT ? $field . self::KEYWORD_SUB_FIELD : $field;
         }
 
-        return $field;
+        return null;
     }
 
     /**

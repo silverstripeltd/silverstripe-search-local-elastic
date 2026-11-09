@@ -10,6 +10,7 @@ use SilverStripe\SearchLocalElastic\Http\RequestRoute;
 use SilverStripe\SearchLocalElastic\Operation;
 use SilverStripe\SearchLocalElastic\Support\IndexNaming;
 use SilverStripe\SearchLocalElastic\Support\SchemaMapper;
+use SilverStripe\SearchLocalElastic\Translators\Search\BoostFunctionBuilder;
 
 /**
  * Translates `POST /{engine}/search` into an Elasticsearch `_search` and maps the
@@ -67,6 +68,8 @@ class SearchTranslator implements EndpointTranslator
 
     private const string KEY_TYPE = 'type';
 
+    private const string KEY_BOOSTS = 'boosts';
+
     private const string KEY_NAME = 'name';
 
     private const string KEY_SIZE = 'size';
@@ -79,6 +82,10 @@ class SearchTranslator implements EndpointTranslator
 
     // ES body keys.
     private const string ES_SOURCE = '_source';
+
+    private const string ES_FUNCTION_SCORE = 'function_score';
+
+    private const string ES_SCORE_SUM = 'sum';
 
     private const string ES_AGGS = 'aggs';
 
@@ -119,11 +126,13 @@ class SearchTranslator implements EndpointTranslator
 
     /**
      * Without a schema mapper, sort and filter fields are passed to ES unchanged.
+     * Without a boost builder, a request's `boosts` are ignored.
      */
     public function __construct(
         private readonly PsrResponseFactory $responseFactory,
         private readonly ElasticClient $client,
         private readonly ?SchemaMapper $schemaMapper = null,
+        private readonly ?BoostFunctionBuilder $boostBuilder = null,
     ) {
     }
 
@@ -178,6 +187,19 @@ class SearchTranslator implements EndpointTranslator
             'size' => $size,
             'query' => ['bool' => $this->buildBool($engine, $payload)],
         ];
+
+        $functions = $this->boostBuilder?->build($engine, (array) ($payload[self::KEY_BOOSTS] ?? [])) ?? [];
+
+        if ($functions) {
+            $body['query'] = [
+                self::ES_FUNCTION_SCORE => [
+                    'query' => $body['query'],
+                    'functions' => $functions,
+                    'score_mode' => self::ES_SCORE_SUM,
+                    'boost_mode' => self::ES_SCORE_SUM,
+                ],
+            ];
+        }
 
         $sort = $this->buildSort($engine, $payload);
 
