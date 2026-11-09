@@ -217,6 +217,13 @@ class SearchFacetsTest extends SapphireTest
         $this->assertSame(['*'], $esBody['query']['bool']['must'][0]['multi_match']['fields']);
     }
 
+    public function testWhitespaceOnlyQueryMatchesAllDocuments(): void
+    {
+        $esBody = $this->translateAndCapture(['query' => ' ']);
+
+        $this->assertEquals([['match_all' => []]], $esBody['query']['bool']['must']);
+    }
+
     public function testResultFieldsSetSourceAndAlwaysIncludeId(): void
     {
         $esBody = $this->translateAndCapture([
