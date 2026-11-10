@@ -17,7 +17,6 @@ use SilverStripe\SearchLocalElastic\Http\PsrResponseFactory;
 use SilverStripe\SearchLocalElastic\Http\RequestRoute;
 use SilverStripe\SearchLocalElastic\Support\IndexNaming;
 use SilverStripe\SearchLocalElastic\Support\SchemaMapper;
-use SilverStripe\SearchLocalElastic\Translators\Search\BoostFunctionBuilder;
 use SilverStripe\SearchLocalElastic\Translators\SearchTranslator;
 use Throwable;
 
@@ -160,13 +159,11 @@ class SearchBoostsRankingTest extends SapphireTest
      */
     private function searchIds(array $boosts): array
     {
-        $schemaMapper = new SchemaMapper(new IndexConfiguration(self::INDEX_PREFIX));
         $httpFactory = new HttpFactory();
         $translator = new SearchTranslator(
             new PsrResponseFactory($httpFactory, $httpFactory),
             $this->client,
-            $schemaMapper,
-            new BoostFunctionBuilder($schemaMapper),
+            new SchemaMapper(new IndexConfiguration(self::INDEX_PREFIX)),
         );
         $request = new Request(
             'POST',

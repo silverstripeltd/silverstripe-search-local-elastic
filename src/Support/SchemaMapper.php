@@ -230,8 +230,11 @@ class SchemaMapper
     }
 
     /**
-     * The forager field type (`text` when unset) the index configuration gives a field for
-     * the engine, or `null` when the engine or field is not configured.
+     * The forager field type the index configuration gives a field for the engine.
+     *
+     * @param string $engine - the Bifröst engine name the search targets
+     * @param string $field - the field to look up
+     * @return string|null - the field type (`text` when unset), or `null` when the engine or field is not configured
      */
     private function configuredFieldType(string $engine, string $field): ?string
     {

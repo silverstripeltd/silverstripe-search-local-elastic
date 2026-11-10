@@ -33,16 +33,11 @@ SilverStripe\Core\Injector\Injector:
     constructor:
       configuration: '%$SilverStripe\Forager\Service\IndexConfiguration'
 
-  SilverStripe\SearchLocalElastic\Translators\Search\BoostFunctionBuilder:
-    constructor:
-      schemaMapper: '%$SilverStripe\SearchLocalElastic\Support\SchemaMapper'
-
   SilverStripe\SearchLocalElastic\Translators\SearchTranslator:
     constructor:
       responseFactory: '%$SilverStripe\SearchLocalElastic\Http\PsrResponseFactory'
       client: '%$SilverStripe\SearchLocalElastic\Client\ElasticClient'
       schemaMapper: '%$SilverStripe\SearchLocalElastic\Support\SchemaMapper'
-      boostBuilder: '%$SilverStripe\SearchLocalElastic\Translators\Search\BoostFunctionBuilder'
 
   SilverStripe\SearchLocalElastic\Translators\SchemaTranslator:
     constructor:
