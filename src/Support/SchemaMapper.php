@@ -37,6 +37,10 @@ class SchemaMapper
 
     private const string ANALYZER_TRIGRAM = 'trigram';
 
+    private const string ANALYZER_DEFAULT = 'default';
+
+    private const string FILTER_ASCII_FOLDING = 'asciifolding';
+
     private const int KEYWORD_IGNORE_ABOVE = 256;
 
     private const string KEYWORD_SUB_FIELD = '.keyword';
@@ -288,10 +292,17 @@ class SchemaMapper
                     ],
                 ],
                 'analyzer' => [
+                    // The index default, so every text field and its `suggest` sub-fields match
+                    // regardless of accents ("maori" finds "Māori"), as Bifröst does.
+                    self::ANALYZER_DEFAULT => [
+                        'type' => 'custom',
+                        'tokenizer' => 'standard',
+                        'filter' => ['lowercase', self::FILTER_ASCII_FOLDING],
+                    ],
                     self::ANALYZER_TRIGRAM => [
                         'type' => 'custom',
                         'tokenizer' => 'standard',
-                        'filter' => ['lowercase', self::ANALYZER_TRIGRAM],
+                        'filter' => ['lowercase', self::FILTER_ASCII_FOLDING, self::ANALYZER_TRIGRAM],
                     ],
                 ],
             ],

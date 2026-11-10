@@ -113,7 +113,7 @@ class SearchSeamTest extends SapphireTest
         $this->assertSame('POST', $capturedEsRequest->getMethod());
         $this->assertStringContainsString('circleci-main/_search', (string) $capturedEsRequest->getUri());
         $esBody = json_decode((string) $capturedEsRequest->getBody(), true);
-        $this->assertSame('silverstripe', $esBody['query']['bool']['must'][0]['multi_match']['query']);
+        $this->assertSame('silverstripe', $esBody['query']['bool']['must'][0]['bool']['should'][0]['multi_match']['query']);
     }
 
     public function testHighlightFragmentBecomesRecordSnippet(): void

@@ -76,7 +76,7 @@ class SearchFacetsTest extends SapphireTest
 
         $this->assertSame(
             $expectedFields,
-            $esBody['query']['bool']['must'][0]['multi_match']['fields'],
+            $esBody['query']['bool']['must'][0]['bool']['should'][0]['multi_match']['fields'],
         );
     }
 
@@ -214,7 +214,44 @@ class SearchFacetsTest extends SapphireTest
     {
         $esBody = $this->translateAndCapture(['query' => 'silverstripe']);
 
-        $this->assertSame(['*'], $esBody['query']['bool']['must'][0]['multi_match']['fields']);
+        $this->assertSame(['*'], $esBody['query']['bool']['must'][0]['bool']['should'][0]['multi_match']['fields']);
+    }
+
+    public function testKeywordAlsoMatchesWordPrefixesOnTheSuggestSubFields(): void
+    {
+        $esBody = $this->translateAndCapture([
+            'query' => 'law',
+            'search_fields' => ['title' => ['weight' => 3], 'summary' => []],
+        ]);
+
+        $match = $esBody['query']['bool']['must'][0]['bool'];
+
+        $this->assertSame(1, $match['minimum_should_match']);
+        $this->assertSame(
+            [
+                'query' => 'law',
+                'type' => 'bool_prefix',
+                'fields' => [
+                    'title.suggest^3',
+                    'title.suggest._2gram^3',
+                    'title.suggest._3gram^3',
+                    'summary.suggest',
+                    'summary.suggest._2gram',
+                    'summary.suggest._3gram',
+                ],
+            ],
+            $match['should'][1]['multi_match'],
+        );
+    }
+
+    public function testKeywordPrefixMatchesEveryFieldWhenNoSearchFieldsAreGiven(): void
+    {
+        $esBody = $this->translateAndCapture(['query' => 'law']);
+
+        $this->assertSame(
+            ['*.suggest', '*.suggest._2gram', '*.suggest._3gram'],
+            $esBody['query']['bool']['must'][0]['bool']['should'][1]['multi_match']['fields'],
+        );
     }
 
     public function testWhitespaceOnlyQueryMatchesAllDocuments(): void

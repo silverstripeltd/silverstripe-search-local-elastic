@@ -123,7 +123,17 @@ class SchemaMapperTest extends SapphireTest
         $this->assertSame(3, $settings['analysis']['filter']['trigram']['max_shingle_size']);
         $this->assertSame('custom', $settings['analysis']['analyzer']['trigram']['type']);
         $this->assertSame('standard', $settings['analysis']['analyzer']['trigram']['tokenizer']);
-        $this->assertSame(['lowercase', 'trigram'], $settings['analysis']['analyzer']['trigram']['filter']);
+        $this->assertSame(['lowercase', 'asciifolding', 'trigram'], $settings['analysis']['analyzer']['trigram']['filter']);
+    }
+
+    public function testDefaultAnalyzerFoldsAccents(): void
+    {
+        $settings = $this->mapper()->indexDefinition(self::SUFFIX)['settings'];
+
+        $this->assertSame(
+            ['type' => 'custom', 'tokenizer' => 'standard', 'filter' => ['lowercase', 'asciifolding']],
+            $settings['analysis']['analyzer']['default'],
+        );
     }
 
     public function testResolveSuffixMatchesEnvironmentisedEngineCaseInsensitively(): void
