@@ -482,7 +482,14 @@ class SearchTranslator implements EndpointTranslator
         return [
             'bool' => [
                 'should' => [
-                    ['multi_match' => ['query' => $query, 'fields' => $fields]],
+                    // Typo tolerance as Bifröst applies it ("nullam" also finds "nulla"). `lenient` keeps
+                    // fuzziness from failing on the number and date fields a `*` field list includes.
+                    ['multi_match' => [
+                        'query' => $query,
+                        'fields' => $fields,
+                        'fuzziness' => 'AUTO',
+                        'lenient' => true,
+                    ]],
                     ['multi_match' => [
                         'query' => $query,
                         'type' => 'bool_prefix',
