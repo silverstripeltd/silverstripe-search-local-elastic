@@ -9,6 +9,7 @@ use SilverStripe\SearchLocalElastic\Http\PsrResponseFactory;
 use SilverStripe\SearchLocalElastic\Http\RequestRoute;
 use SilverStripe\SearchLocalElastic\Operation;
 use SilverStripe\SearchLocalElastic\Support\IndexNaming;
+use SilverStripe\SearchLocalElastic\Support\SchemaMapper;
 
 /**
  * Translates every Bifröst document operation into the equivalent Elasticsearch
@@ -74,9 +75,17 @@ class DocumentsTranslator implements EndpointTranslator
         Operation::DocumentsList,
     ];
 
+    /**
+     * Without a schema mapper, a write to a missing index is left for ES to handle.
+     *
+     * @param PsrResponseFactory $responseFactory - builds the Bifröst-shaped response
+     * @param ElasticClient $client - the client for the local Elasticsearch
+     * @param SchemaMapper|null $schemaMapper - builds a missing index from the index configuration
+     */
     public function __construct(
         private readonly PsrResponseFactory $responseFactory,
         private readonly ElasticClient $client,
+        private readonly ?SchemaMapper $schemaMapper = null,
     ) {
     }
 
@@ -87,13 +96,14 @@ class DocumentsTranslator implements EndpointTranslator
 
     public function translate(RequestRoute $route, RequestInterface $request): ResponseInterface
     {
-        $index = IndexNaming::toIndex((string) $route->getEngine());
+        $engine = (string) $route->getEngine();
+        $index = IndexNaming::toIndex($engine);
         $payload = $this->decodePayload($request);
 
         return match ($route->getOperation()) {
-            Operation::DocumentsAdd => $this->add($index, $payload),
-            Operation::DocumentsPatch => $this->patch($index, $payload),
-            Operation::DocumentsDelete => $this->delete($index, $payload),
+            Operation::DocumentsAdd => $this->add($engine, $index, $payload),
+            Operation::DocumentsPatch => $this->patch($engine, $index, $payload),
+            Operation::DocumentsDelete => $this->delete($engine, $index, $payload),
             Operation::DocumentsGet => $this->get($index, $payload),
             Operation::DocumentsList => $this->list($index, $payload),
             default => $this->responseFactory->json([]),
@@ -104,9 +114,11 @@ class DocumentsTranslator implements EndpointTranslator
      * Bulk-index a list of documents (`_id` = the document's `id` field), refresh
      * the index so they are immediately searchable, and echo one `{id}` per doc.
      *
+     * @param string $engine - the Bifröst engine name the documents belong to
+     * @param string $index - the ES index the engine maps to
      * @param list<array<string, mixed>> $documents
      */
-    private function add(string $index, array $documents): ResponseInterface
+    private function add(string $engine, string $index, array $documents): ResponseInterface
     {
         $operations = [];
 
@@ -116,16 +128,18 @@ class DocumentsTranslator implements EndpointTranslator
             $operations[] = $document;
         }
 
-        return $this->bulkAndRespond($index, $operations, $this->idResponses($documents));
+        return $this->bulkAndRespond($engine, $index, $operations, $this->idResponses($documents));
     }
 
     /**
      * Bulk-update the given documents by `id` (partial `doc` merge), refresh, and
      * echo one `{id}` per doc — mirroring {@see add()}.
      *
+     * @param string $engine - the Bifröst engine name the documents belong to
+     * @param string $index - the ES index the engine maps to
      * @param list<array<string, mixed>> $documents
      */
-    private function patch(string $index, array $documents): ResponseInterface
+    private function patch(string $engine, string $index, array $documents): ResponseInterface
     {
         $operations = [];
 
@@ -135,15 +149,17 @@ class DocumentsTranslator implements EndpointTranslator
             $operations[] = [self::BULK_DOC_KEY => $document];
         }
 
-        return $this->bulkAndRespond($index, $operations, $this->idResponses($documents));
+        return $this->bulkAndRespond($engine, $index, $operations, $this->idResponses($documents));
     }
 
     /**
      * Bulk-delete documents by id, refresh, and report `{id, deleted:true}` per id.
      *
+     * @param string $engine - the Bifröst engine name the documents belong to
+     * @param string $index - the ES index the engine maps to
      * @param list<string> $ids
      */
-    private function delete(string $index, array $ids): ResponseInterface
+    private function delete(string $engine, string $index, array $ids): ResponseInterface
     {
         $operations = [];
         $response = [];
@@ -154,7 +170,7 @@ class DocumentsTranslator implements EndpointTranslator
             $response[] = [self::ID_FIELD => $id, self::DELETED_FIELD => true];
         }
 
-        return $this->bulkAndRespond($index, $operations, $response);
+        return $this->bulkAndRespond($engine, $index, $operations, $response);
     }
 
     /**
@@ -222,17 +238,45 @@ class DocumentsTranslator implements EndpointTranslator
      * Run the bulk operations (if any), refresh the index, and return the prepared
      * response body. Refresh keeps add/patch/delete immediately visible to search.
      *
+     * @param string $engine - the Bifröst engine name the operations target
+     * @param string $index - the ES index the engine maps to
      * @param list<array<string, mixed>> $operations
      * @param list<array<string, mixed>> $response
      */
-    private function bulkAndRespond(string $index, array $operations, array $response): ResponseInterface
-    {
+    private function bulkAndRespond(
+        string $engine,
+        string $index,
+        array $operations,
+        array $response,
+    ): ResponseInterface {
         if ($operations) {
+            $this->ensureIndex($engine, $index);
             $this->client->bulk($index, $operations);
             $this->client->send('POST', $index . self::REFRESH_PATH);
         }
 
         return $this->responseFactory->json($response);
+    }
+
+    /**
+     * Create a missing index from the index configuration before documents are written to it.
+     *
+     * An engine the configuration does not know is left for ES to handle.
+     *
+     * @param string $engine - the Bifröst engine name the write targets
+     * @param string $index - the ES index the engine maps to
+     */
+    private function ensureIndex(string $engine, string $index): void
+    {
+        $suffix = $this->schemaMapper?->resolveSuffix($engine);
+
+        if ($suffix === null || $this->client->indexExists($index)) {
+            return;
+        }
+
+        // Left to ES, the write would create the index with field types guessed from the document,
+        // which a later schema update cannot change.
+        $this->client->send('PUT', $index, $this->schemaMapper->indexDefinition($suffix));
     }
 
     /**

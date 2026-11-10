@@ -112,6 +112,10 @@ before the end-to-end tests — no hosted engine, no API-key harvesting.
 from the module's, closing and reopening the index to do so. Documents already indexed keep their
 old tokens until `SearchReindex` runs.
 
+A document write to a configured index that does not exist yet, such as content published before the
+first `SearchConfigure`, creates the index from this mapping first. Otherwise ES would create it with
+field types guessed from the document, which a later `SearchConfigure` cannot change.
+
 Exact-match filters, sorts and value facets on a text field use its `keyword` sub-field, so a
 filter such as `Criterion::EQUAL` against `"Bay of Plenty"` matches the whole stored value
 while the field stays searchable as full text.
