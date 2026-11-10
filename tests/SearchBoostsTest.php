@@ -51,10 +51,18 @@ class SearchBoostsTest extends SapphireTest
      */
     public static function boostsProvider(): array
     {
-        $gauss = static fn(string $field, string $center, int|string $scale, float $weight = 1.0): array => [
-            'gauss' => [$field => ['origin' => $center, 'scale' => $scale]],
+        $decay = static fn(string $type, string $field, string $center, int|string $scale, float $weight): array => [
+            'filter' => ['exists' => ['field' => $field]],
+            $type => [$field => ['origin' => $center, 'scale' => $scale]],
             'weight' => $weight,
         ];
+        $gauss = static fn(string $field, string $center, int|string $scale, float $weight = 1.0): array => $decay(
+            'gauss',
+            $field,
+            $center,
+            $scale,
+            $weight,
+        );
         $terms = static fn(string $field, array $values, float $weight): array => [
             'filter' => ['terms' => [$field => $values]],
             'weight' => $weight,
@@ -112,20 +120,17 @@ class SearchBoostsTest extends SapphireTest
             ],
             'proximity on date, relative centre, exponential' => [
                 $datePayload,
-                [['exp' => ['published_date' => ['origin' => 'now-7d', 'scale' => '30d']], 'weight' => 1.0]],
+                [$decay('exp', 'published_date', 'now-7d', '30d', 1.0)],
                 [],
             ],
             'proximity on geolocation, linear' => [
                 $locationPayload,
-                [[
-                    'linear' => ['location' => ['origin' => '-36.8485,174.7633', 'scale' => '10km']],
-                    'weight' => 10.0,
-                ]],
+                [$decay('linear', 'location', '-36.8485,174.7633', '10km', 10.0)],
                 [],
             ],
             'configured type default replaces the built-in rule' => [
                 $datePayload,
-                [['exp' => ['published_date' => ['origin' => 'now-7d', 'scale' => '14d']], 'weight' => 1.0]],
+                [$decay('exp', 'published_date', 'now-7d', '14d', 1.0)],
                 ['proximity_scale_defaults' => ['date' => '14d']],
             ],
             'configured type default replaces the number rule' => [
@@ -140,10 +145,7 @@ class SearchBoostsTest extends SapphireTest
             ],
             'configured scale is passed through as given' => [
                 $locationPayload,
-                [[
-                    'linear' => ['location' => ['origin' => '-36.8485,174.7633', 'scale' => '2.5km']],
-                    'weight' => 10.0,
-                ]],
+                [$decay('linear', 'location', '-36.8485,174.7633', '2.5km', 10.0)],
                 ['proximity_scales' => ['location' => '2.5km']],
             ],
             'two boosts on one field keep request order' => [
@@ -313,7 +315,11 @@ class SearchBoostsTest extends SapphireTest
         $this->assertSame(
             [
                 ['filter' => ['terms' => ['featured.keyword' => ['true']]], 'weight' => 5.0],
-                ['gauss' => ['popularity' => ['origin' => '50000', 'scale' => 25000]], 'weight' => 1.0],
+                [
+                    'filter' => ['exists' => ['field' => 'popularity']],
+                    'gauss' => ['popularity' => ['origin' => '50000', 'scale' => 25000]],
+                    'weight' => 1.0,
+                ],
                 self::ZERO_SCORE_FUNCTION,
             ],
             $this->normaliseWeights($esBody['query'])['function_score']['functions'],

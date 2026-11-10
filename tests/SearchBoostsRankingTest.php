@@ -46,23 +46,42 @@ class SearchBoostsRankingTest extends SapphireTest
     private string $engine = '';
 
     /**
+     * The indexed documents, keyed by ID. `none` has no `popularity`.
+     */
+    private const array DOCUMENTS = [
+        'half' => ['featured' => 'half', 'popularity' => 500],
+        'one' => ['featured' => 'one', 'popularity' => 600],
+        'none' => ['featured' => 'none'],
+    ];
+
+    /**
      * Each case lists the leading IDs it expects, so documents left tied are not asserted.
      *
-     * @return array<string, array{list<array<string, mixed>>, list<string>}>
+     * @return array<string, array{array<string, mixed>, list<string>}>
      */
     public static function rankingProvider(): array
     {
         return [
             'a factor below 1 still lifts matching documents' => [
-                [['type' => 'value', 'factor' => 0.5, 'value' => ['half']]],
+                ['featured' => [['type' => 'value', 'factor' => 0.5, 'value' => ['half']]]],
                 ['half'],
             ],
             'documents matching no boost rank below every boosted document' => [
                 [
-                    ['type' => 'value', 'factor' => 0.5, 'value' => ['half']],
-                    ['type' => 'value', 'factor' => 1.0, 'value' => ['one']],
+                    'featured' => [
+                        ['type' => 'value', 'factor' => 0.5, 'value' => ['half']],
+                        ['type' => 'value', 'factor' => 1.0, 'value' => ['one']],
+                    ],
                 ],
                 ['one', 'half', 'none'],
+            ],
+            'a document missing the proximity field gains nothing from it' => [
+                [
+                    'popularity' => [
+                        ['type' => 'proximity', 'factor' => 5.0, 'center' => '500', 'function' => 'gaussian'],
+                    ],
+                ],
+                ['half', 'one', 'none'],
             ],
         ];
     }
@@ -77,7 +96,14 @@ class SearchBoostsRankingTest extends SapphireTest
 
         Config::modify()->set(IndexConfiguration::class, 'indexes', [
             self::INDEX_SUFFIX => [
-                'includeClasses' => [\Page::class => ['fields' => ['featured' => true]]],
+                'includeClasses' => [
+                    \Page::class => [
+                        'fields' => [
+                            'featured' => true,
+                            'popularity' => ['options' => ['type' => 'number']],
+                        ],
+                    ],
+                ],
             ],
         ]);
 
@@ -96,9 +122,9 @@ class SearchBoostsRankingTest extends SapphireTest
 
         $operations = [];
 
-        foreach (['half', 'one', 'none'] as $id) {
+        foreach (self::DOCUMENTS as $id => $document) {
             $operations[] = ['index' => ['_id' => $id]];
-            $operations[] = ['featured' => $id];
+            $operations[] = $document;
         }
 
         $this->client->bulk($index, $operations);
@@ -115,13 +141,13 @@ class SearchBoostsRankingTest extends SapphireTest
     }
 
     /**
-     * @param list<array<string, mixed>> $boosts
+     * @param array<string, mixed> $boosts
      * @param list<string> $expectedLeaders
      */
     #[DataProvider('rankingProvider')]
-    public function testValueBoostsRankByTheirFactor(array $boosts, array $expectedLeaders): void
+    public function testBoostsRankByTheirFactor(array $boosts, array $expectedLeaders): void
     {
-        $ids = $this->searchIds(['featured' => $boosts]);
+        $ids = $this->searchIds($boosts);
 
         $this->assertSame($expectedLeaders, array_slice($ids, 0, count($expectedLeaders)));
     }

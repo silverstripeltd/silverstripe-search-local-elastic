@@ -131,7 +131,7 @@ boost adds its `factor` to the document's relevance score, and a proximity boost
 | Boost type | Elasticsearch function |
 | --- | --- |
 | `value` | a `terms` filter with `weight` set to the factor. Values match the exact-match form of the field (the `keyword` sub-field for text fields, as in filters) |
-| `proximity` | a `gauss`, `exp` or `linear` decay (for `gaussian`, `exponential` or `linear`) on the field as given, with `origin` set to the centre, a `scale` and `weight` set to the factor |
+| `proximity` | a `gauss`, `exp` or `linear` decay (for `gaussian`, `exponential` or `linear`) on the field as given, with `origin` set to the centre, a `scale` and `weight` set to the factor. An `exists` filter limits it to documents with a value in the field, since ES would otherwise score a document without one as if it sat on the centre |
 
 Several boosts on one field become separate functions. A request with no boosts (absent, `{}`
 or empty lists) produces exactly the query it did before.
