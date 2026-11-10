@@ -177,8 +177,9 @@ SilverStripe\SearchLocalElastic\Support\SchemaMapper:
 - Configured scales are sent to ES as given and are not checked; ES rejects a malformed one.
 - A malformed boost throws, so the search fails like an ES 400 rather than being silently
   ignored. For example: an unknown `type`, a non-numeric `factor` or one outside 0 to 10, a
-  value boost with no `value`, a proximity boost with no `center` or an unknown `function`, a
-  proximity boost on a text or unconfigured field, or a non-numeric `center` on a number field.
+  value boost with no `value` or on a geolocation field, a proximity boost with no `center` or an
+  unknown `function`, a proximity boost on a text, unconfigured or `keyword_fields` field, or a
+  non-numeric `center` on a number field.
 - `operation` is ignored, as it is by Bifröst.
 - Proximity boost fields must be defined in the index configuration, because the scale depends
   on the field type.
