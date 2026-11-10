@@ -57,6 +57,12 @@ class SearchTranslator implements EndpointTranslator
      */
     private const string KEYWORD_SUFFIX = '.keyword';
 
+    /**
+     * The `search_as_you_type` sub-fields {@see SchemaMapper} gives text fields, which a
+     * `bool_prefix` query matches word prefixes against.
+     */
+    private const array PREFIX_SUB_FIELDS = ['.suggest', '.suggest._2gram', '.suggest._3gram'];
+
     // Bifröst request keys.
     private const string KEY_SEARCH_FIELDS = 'search_fields';
 
@@ -470,12 +476,44 @@ class SearchTranslator implements EndpointTranslator
             return ['match_all' => (object) []];
         }
 
+        $fields = $this->buildSearchFields($payload);
+
+        // Whole-word matches score as before; the prefix clause lets "law" match "Lawyer", as Bifröst does.
         return [
-            'multi_match' => [
-                'query' => $query,
-                'fields' => $this->buildSearchFields($payload),
+            'bool' => [
+                'should' => [
+                    ['multi_match' => ['query' => $query, 'fields' => $fields]],
+                    ['multi_match' => [
+                        'query' => $query,
+                        'type' => 'bool_prefix',
+                        'fields' => $this->prefixFields($fields),
+                    ]],
+                ],
+                'minimum_should_match' => 1,
             ],
         ];
+    }
+
+    /**
+     * The `suggest` sub-fields to prefix-match for the given search fields, keeping each field's weight.
+     *
+     * @param list<string> $fields - search fields, optionally suffixed with `^<weight>`
+     * @return list<string>
+     */
+    private function prefixFields(array $fields): array
+    {
+        $prefixFields = [];
+
+        foreach ($fields as $field) {
+            [$name, $weight] = array_pad(explode('^', $field, 2), 2, null);
+            $suffix = $weight === null ? '' : '^' . $weight;
+
+            foreach (self::PREFIX_SUB_FIELDS as $subField) {
+                $prefixFields[] = $name . $subField . $suffix;
+            }
+        }
+
+        return $prefixFields;
     }
 
     /**
