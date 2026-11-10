@@ -22,6 +22,11 @@ class BoostFunctionBuilder
     private const int MAX_FACTOR = 10;
 
     /**
+     * A function that matches every document and adds nothing to its score.
+     */
+    private const array ZERO_SCORE_FUNCTION = ['script_score' => ['script' => ['source' => '0']]];
+
+    /**
      * Bifröst proximity `function` values mapped to the Elasticsearch decay function key.
      */
     private const array DECAY_FUNCTIONS = [
@@ -38,7 +43,8 @@ class BoostFunctionBuilder
     }
 
     /**
-     * Build the `function_score` functions for a request's boosts, in request order.
+     * Build the `function_score` functions for a request's boosts, in request order, followed by a
+     * zero-score function that matches every document.
      *
      * @param string $engine - the Bifröst engine name the search targets
      * @param array<string, mixed> $boosts - the decoded `boosts` payload, keyed by field name
@@ -62,6 +68,14 @@ class BoostFunctionBuilder
                 $functions[] = $this->buildFunction($engine, (string) $field, $boost);
             }
         }
+
+        if (!$functions) {
+            return [];
+        }
+
+        // ES scores a document that matches no function as 1, not 0, which would cut every value
+        // boost's lead to its factor minus 1. Matching every document keeps the lead at the factor.
+        $functions[] = self::ZERO_SCORE_FUNCTION;
 
         return $functions;
     }

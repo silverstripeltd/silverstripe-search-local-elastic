@@ -44,6 +44,8 @@ class SearchBoostsTest extends SapphireTest
 
     private const array BASE_QUERY = ['bool' => ['must' => [['match_all' => []]]]];
 
+    private const array ZERO_SCORE_FUNCTION = ['script_score' => ['script' => ['source' => '0']]];
+
     /**
      * @return array<string, array{array<string, mixed>, list<array<string, mixed>>, array<string, mixed>}>
      */
@@ -256,7 +258,7 @@ class SearchBoostsTest extends SapphireTest
             [
                 'function_score' => [
                     'query' => self::BASE_QUERY,
-                    'functions' => $expectedFunctions,
+                    'functions' => [...$expectedFunctions, self::ZERO_SCORE_FUNCTION],
                     'score_mode' => 'sum',
                     'boost_mode' => 'sum',
                 ],
@@ -312,6 +314,7 @@ class SearchBoostsTest extends SapphireTest
             [
                 ['filter' => ['terms' => ['featured.keyword' => ['true']]], 'weight' => 5.0],
                 ['gauss' => ['popularity' => ['origin' => '50000', 'scale' => 25000]], 'weight' => 1.0],
+                self::ZERO_SCORE_FUNCTION,
             ],
             $this->normaliseWeights($esBody['query'])['function_score']['functions'],
         );
@@ -387,7 +390,9 @@ class SearchBoostsTest extends SapphireTest
     private function normaliseWeights(array $query): array
     {
         foreach ($query['function_score']['functions'] as $i => $function) {
-            $query['function_score']['functions'][$i]['weight'] = (float) $function['weight'];
+            if (array_key_exists('weight', $function)) {
+                $query['function_score']['functions'][$i]['weight'] = (float) $function['weight'];
+            }
         }
 
         return $query;

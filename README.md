@@ -136,6 +136,11 @@ boost adds its `factor` to the document's relevance score, and a proximity boost
 Several boosts on one field become separate functions. A request with no boosts (absent, `{}`
 or empty lists) produces exactly the query it did before.
 
+The functions always end with a `script_score` function returning `0`. ES scores a document that
+matches no function as 1, so without it a document missed by every value boost would gain 1, and
+a value boost would lead by its factor minus 1. A factor of 0 is a no-op, because ES ignores a
+function weighted 0.
+
 Hosted Bifröst sends no `scale`, but ES decay functions need one, so the module resolves it in
 this order, first match wins:
 
