@@ -108,6 +108,10 @@ before the end-to-end tests — no hosted engine, no API-key harvesting.
 | fields listed in `keyword_fields` (empty by default; configure per project) | `keyword` — stored and matched as-is, with no full-text analysis |
 | everything else (text) | `text` + `keyword`, `suggest` (`search_as_you_type`), `trigram` (shingle) sub-fields |
 
+`SearchConfigure` against an existing index also updates its analysis settings when they differ
+from the module's, closing and reopening the index to do so. Documents already indexed keep their
+old tokens until `SearchReindex` runs.
+
 Exact-match filters, sorts and value facets on a text field use its `keyword` sub-field, so a
 filter such as `Criterion::EQUAL` against `"Bay of Plenty"` matches the whole stored value
 while the field stays searchable as full text.
