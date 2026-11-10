@@ -24,7 +24,6 @@ use SilverStripe\SearchLocalElastic\Exception\ElasticSearchException;
 use SilverStripe\SearchLocalElastic\Http\PsrResponseFactory;
 use SilverStripe\SearchLocalElastic\Http\RequestRoute;
 use SilverStripe\SearchLocalElastic\Support\SchemaMapper;
-use SilverStripe\SearchLocalElastic\Translators\Search\BoostFunctionBuilder;
 use SilverStripe\SearchLocalElastic\Translators\SearchTranslator;
 
 /**
@@ -365,7 +364,7 @@ class SearchBoostsTest extends SapphireTest
 
         // Drop any cached instance (built with the real client) but keep the YAML spec under test.
         $spec = Injector::inst()->getServiceSpec(SearchTranslator::class);
-        $this->assertArrayHasKey('boostBuilder', $spec['constructor'] ?? []);
+        $this->assertArrayHasKey('schemaMapper', $spec['constructor'] ?? []);
         Injector::inst()->unregisterNamedObject(SearchTranslator::class);
         Injector::inst()->load([SearchTranslator::class => $spec]);
         $translator = Injector::inst()->get(SearchTranslator::class);
@@ -382,6 +381,29 @@ class SearchBoostsTest extends SapphireTest
 
         $esBody = json_decode((string) $capturedEsRequest->getBody(), true);
         $this->assertArrayHasKey('function_score', $esBody['query']);
+    }
+
+    public function testBoostsWithoutASchemaMapperThrow(): void
+    {
+        $httpFactory = new HttpFactory();
+        $translator = new SearchTranslator(
+            new PsrResponseFactory($httpFactory, $httpFactory),
+            new ElasticClient(new GuzzleClient(['handler' => HandlerStack::create(new MockHandler([]))])),
+        );
+        $request = new Request(
+            'POST',
+            '/api/v1/circleci-main/search',
+            ['Content-Type' => 'application/json'],
+            (string) json_encode([
+                'query' => '',
+                'boosts' => ['featured' => [['type' => 'value', 'factor' => 5.0, 'value' => ['true']]]],
+            ]),
+        );
+
+        $this->expectException(ElasticSearchException::class);
+        $this->expectExceptionMessage('Boosts need a schema mapper');
+
+        $translator->translate(RequestRoute::fromRequest($request), $request);
     }
 
     /**
@@ -469,8 +491,7 @@ class SearchBoostsTest extends SapphireTest
         $httpFactory = new HttpFactory();
         $responseFactory = new PsrResponseFactory($httpFactory, $httpFactory);
         $schemaMapper = new SchemaMapper(new IndexConfiguration('circleci'));
-        $boostBuilder = new BoostFunctionBuilder($schemaMapper);
-        $translator = new SearchTranslator($responseFactory, $elasticClient, $schemaMapper, $boostBuilder);
+        $translator = new SearchTranslator($responseFactory, $elasticClient, $schemaMapper);
 
         $request = new Request(
             'POST',

@@ -5,6 +5,7 @@ namespace SilverStripe\SearchLocalElastic\Translators;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use SilverStripe\SearchLocalElastic\Client\ElasticClient;
+use SilverStripe\SearchLocalElastic\Exception\ElasticSearchException;
 use SilverStripe\SearchLocalElastic\Http\PsrResponseFactory;
 use SilverStripe\SearchLocalElastic\Http\RequestRoute;
 use SilverStripe\SearchLocalElastic\Operation;
@@ -131,14 +132,17 @@ class SearchTranslator implements EndpointTranslator
     private const string ES_REQUIRE_FIELD_MATCH = 'require_field_match';
 
     /**
-     * Without a schema mapper, sort and filter fields are passed to ES unchanged.
-     * Without a boost builder, a request's `boosts` are ignored.
+     * Without a schema mapper, sort and filter fields are passed to ES unchanged, and a request
+     * with boosts throws.
+     *
+     * @param PsrResponseFactory $responseFactory - builds the Bifröst-shaped response
+     * @param ElasticClient $client - the client for the local Elasticsearch
+     * @param SchemaMapper|null $schemaMapper - resolves the ES field a sort, filter or boost applies to
      */
     public function __construct(
         private readonly PsrResponseFactory $responseFactory,
         private readonly ElasticClient $client,
         private readonly ?SchemaMapper $schemaMapper = null,
-        private readonly ?BoostFunctionBuilder $boostBuilder = null,
     ) {
     }
 
@@ -194,7 +198,7 @@ class SearchTranslator implements EndpointTranslator
             'query' => ['bool' => $this->buildBool($engine, $payload)],
         ];
 
-        $functions = $this->boostBuilder?->build($engine, (array) ($payload[self::KEY_BOOSTS] ?? [])) ?? [];
+        $functions = $this->buildBoostFunctions($engine, (array) ($payload[self::KEY_BOOSTS] ?? []));
 
         if ($functions) {
             $body['query'] = [
@@ -478,7 +482,7 @@ class SearchTranslator implements EndpointTranslator
 
         $fields = $this->buildSearchFields($payload);
 
-        // Whole-word matches score as before; the prefix clause lets "law" match "Lawyer", as Bifröst does.
+        // A document scores on both clauses; the prefix clause lets "law" match "Lawyer", as Bifröst does.
         return [
             'bool' => [
                 'should' => [
@@ -502,10 +506,31 @@ class SearchTranslator implements EndpointTranslator
     }
 
     /**
+     * Build the `function_score` functions for a request's boosts.
+     *
+     * @param string $engine - the Bifröst engine name the search targets
+     * @param array<string, mixed> $boosts - the decoded `boosts` payload, keyed by field name
+     * @return list<array<string, mixed>> - the functions, empty when there are no boosts
+     * @throws ElasticSearchException - when a boost is malformed, or there are boosts and no schema mapper
+     */
+    private function buildBoostFunctions(string $engine, array $boosts): array
+    {
+        if ($this->schemaMapper) {
+            return (new BoostFunctionBuilder($this->schemaMapper))->build($engine, $boosts);
+        }
+
+        if (array_filter($boosts)) {
+            throw new ElasticSearchException('Boosts need a schema mapper to resolve their fields.');
+        }
+
+        return [];
+    }
+
+    /**
      * The `suggest` sub-fields to prefix-match for the given search fields, keeping each field's weight.
      *
      * @param list<string> $fields - search fields, optionally suffixed with `^<weight>`
-     * @return list<string>
+     * @return list<string> - each field's `suggest` sub-fields, carrying the field's weight
      */
     private function prefixFields(array $fields): array
     {
