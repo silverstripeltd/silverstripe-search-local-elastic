@@ -159,6 +159,25 @@ class SchemaMapper
     }
 
     /**
+     * The ES field a value boost on a configured field matches its values against.
+     *
+     * @param string $engine - the Bifröst engine name the search targets
+     * @param string $field - the field the boost applies to
+     * @return string - the field's exact-match form, as {@see exactMatchField()} gives it
+     * @throws ElasticSearchException - when the field is a geolocation field, which has no exact-match form
+     */
+    public function valueBoostField(string $engine, string $field): string
+    {
+        if ($this->configuredFieldType($engine, $field) === self::TYPE_GEOLOCATION) {
+            throw new ElasticSearchException(
+                sprintf('Value boost on field "%s" is not valid for a geolocation field.', $field),
+            );
+        }
+
+        return $this->exactMatchField($engine, $field);
+    }
+
+    /**
      * The scale of a proximity boost's decay function for a field and centre: the field's
      * `proximity_scales` entry, else its type's `proximity_scale_defaults` entry, else the
      * built-in scale. Configured scales are returned exactly as given.
@@ -167,8 +186,8 @@ class SchemaMapper
      * @param string $field - the configured field the boost applies to
      * @param string $center - the boost's centre (origin) value
      * @return int|float|string - the scale to send to Elasticsearch
-     * @throws ElasticSearchException - when the field is unknown or not a number, date or geolocation field,
-     *     or a number field's centre is not numeric
+     * @throws ElasticSearchException - when the field is unknown, not a number, date or geolocation field,
+     *     listed in `keyword_fields`, or a number field whose centre is not numeric
      */
     public function proximityScale(string $engine, string $field, string $center): int|float|string
     {
@@ -183,6 +202,14 @@ class SchemaMapper
         if (!in_array($type, [self::TYPE_NUMBER, self::TYPE_DATE, self::TYPE_GEOLOCATION], true)) {
             throw new ElasticSearchException(
                 sprintf('Proximity boost on field "%s" is not valid for a %s field.', $field, $type),
+            );
+        }
+
+        // A field in `keyword_fields` is mapped as `keyword` whatever its configured type, and ES decays only
+        // numeric, date and geo fields.
+        if (in_array($field, $this->config()->get('keyword_fields'), true)) {
+            throw new ElasticSearchException(
+                sprintf('Proximity boost on field "%s" is not valid for a keyword field.', $field),
             );
         }
 

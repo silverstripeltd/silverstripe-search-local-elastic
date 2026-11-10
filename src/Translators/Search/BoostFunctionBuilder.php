@@ -142,7 +142,7 @@ class BoostFunctionBuilder
         }
 
         return [
-            'filter' => ['terms' => [$this->schemaMapper->exactMatchField($engine, $field) => array_values($values)]],
+            'filter' => ['terms' => [$this->schemaMapper->valueBoostField($engine, $field) => array_values($values)]],
             'weight' => $factor,
         ];
     }

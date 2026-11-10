@@ -181,7 +181,7 @@ class SearchBoostsTest extends SapphireTest
     }
 
     /**
-     * @return array<string, array{array<string, mixed>, string}>
+     * @return array<string, array{0: array<string, mixed>, 1: string, 2?: list<string>}>
      */
     public static function malformedBoostsProvider(): array
     {
@@ -219,6 +219,17 @@ class SearchBoostsTest extends SapphireTest
             'negative factor' => [
                 ['featured' => [['type' => 'value', 'factor' => -1, 'value' => ['true']]]],
                 'featured',
+            ],
+            'value boost on a geolocation field' => [
+                ['location' => [['type' => 'value', 'factor' => 1.0, 'value' => ['-36.8485,174.7633']]]],
+                'location',
+            ],
+            'proximity boost on a number field mapped as keyword' => [
+                ['popularity' => [
+                    ['type' => 'proximity', 'factor' => 1.0, 'center' => '100', 'function' => 'gaussian'],
+                ]],
+                'popularity',
+                ['popularity'],
             ],
         ];
     }
@@ -375,11 +386,16 @@ class SearchBoostsTest extends SapphireTest
 
     /**
      * @param array<string, mixed> $boosts
+     * @param list<string> $keywordFields
      */
     #[DataProvider('malformedBoostsProvider')]
-    public function testMalformedBoostsThrowNamingTheField(array $boosts, string $field): void
-    {
+    public function testMalformedBoostsThrowNamingTheField(
+        array $boosts,
+        string $field,
+        array $keywordFields = [],
+    ): void {
         $this->configureFields();
+        Config::modify()->set(SchemaMapper::class, 'keyword_fields', $keywordFields);
 
         $this->expectException(ElasticSearchException::class);
         $this->expectExceptionMessageMatches('/' . preg_quote($field, '/') . '/');
