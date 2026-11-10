@@ -154,7 +154,8 @@ class BoostFunctionBuilder
      * @param string $field - the field the boost applies to
      * @param array<string, mixed> $boost - one decoded proximity boost entry
      * @param float $factor - the validated boost factor
-     * @return array<string, mixed> - a decay function weighted by the factor
+     * @return array<string, mixed> - a decay function weighted by the factor, applied only to documents
+     *     that have a value in the field
      */
     private function buildProximityFunction(string $engine, string $field, array $boost, float $factor): array
     {
@@ -177,6 +178,8 @@ class BoostFunctionBuilder
         $center = (string) $center;
 
         return [
+            // ES decay functions score a document with no value in the field as if it sat on the centre.
+            'filter' => ['exists' => ['field' => $field]],
             self::DECAY_FUNCTIONS[$function] => [
                 $field => [
                     'origin' => $center,
