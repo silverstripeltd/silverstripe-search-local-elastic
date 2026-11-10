@@ -244,6 +244,16 @@ class SearchFacetsTest extends SapphireTest
         );
     }
 
+    public function testKeywordWholeWordMatchToleratesTypos(): void
+    {
+        $esBody = $this->translateAndCapture(['query' => 'nullam']);
+
+        $multiMatch = $esBody['query']['bool']['must'][0]['bool']['should'][0]['multi_match'];
+
+        $this->assertSame('AUTO', $multiMatch['fuzziness']);
+        $this->assertTrue($multiMatch['lenient']);
+    }
+
     public function testKeywordPrefixMatchesEveryFieldWhenNoSearchFieldsAreGiven(): void
     {
         $esBody = $this->translateAndCapture(['query' => 'law']);
