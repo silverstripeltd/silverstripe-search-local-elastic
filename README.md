@@ -128,6 +128,10 @@ SilverStripe\SearchLocalElastic\Support\SchemaMapper:
 Keep it at 8100 or below. A value made of multi-byte characters can otherwise pass Lucene's
 32,766-byte limit on a single term, and fail to index.
 
+Boolean document values, such as a `Boolean` database field, are stored as `1` or `0`, as hosted
+Bifröst stores them, including booleans inside list values. Filter them on `'1'` or `'0'`: a filter
+on `'true'` matches nothing, locally as against Bifröst, and the raw value in results is `1` or `0`.
+
 Nothing about the consuming project's schema is hardcoded. To make an identity/exact-match
 field (e.g. a tenancy or isolation field) map as `keyword`, configure it in the project:
 
