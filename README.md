@@ -120,6 +120,10 @@ Exact-match filters, sorts and value facets on a text field use its `keyword` su
 filter such as `Criterion::EQUAL` against `"Bay of Plenty"` matches the whole stored value
 while the field stays searchable as full text.
 
+Boolean document values, such as a `Boolean` database field, are stored as `1` or `0`, as hosted
+Bifröst stores them, including booleans inside list values. Filter them on `'1'` or `'0'`: a filter
+on `'true'` matches nothing, locally as against Bifröst, and the raw value in results is `1` or `0`.
+
 Nothing about the consuming project's schema is hardcoded. To make an identity/exact-match
 field (e.g. a tenancy or isolation field) map as `keyword`, configure it in the project:
 
