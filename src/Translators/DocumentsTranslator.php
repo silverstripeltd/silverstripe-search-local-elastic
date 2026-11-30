@@ -125,7 +125,7 @@ class DocumentsTranslator implements EndpointTranslator
         foreach ($documents as $document) {
             $id = (string) ($document[self::ID_FIELD] ?? '');
             $operations[] = [self::BULK_INDEX => $this->action($index, $id)];
-            $operations[] = $document;
+            $operations[] = $this->storedValues($document);
         }
 
         return $this->bulkAndRespond($engine, $index, $operations, $this->idResponses($documents));
@@ -146,7 +146,7 @@ class DocumentsTranslator implements EndpointTranslator
         foreach ($documents as $document) {
             $id = (string) ($document[self::ID_FIELD] ?? '');
             $operations[] = [self::BULK_UPDATE => $this->action($index, $id)];
-            $operations[] = [self::BULK_DOC_KEY => $document];
+            $operations[] = [self::BULK_DOC_KEY => $this->storedValues($document)];
         }
 
         return $this->bulkAndRespond($engine, $index, $operations, $this->idResponses($documents));
@@ -277,6 +277,29 @@ class DocumentsTranslator implements EndpointTranslator
         // Left to ES, the write would create the index with field types guessed from the document,
         // which a later schema update cannot change.
         $this->client->send('PUT', $index, $this->schemaMapper->indexDefinition($suffix));
+    }
+
+    /**
+     * Convert a document's values to the form hosted Bifröst stores them in.
+     *
+     * Bifröst stores a boolean as `1` or `0`, so a filter on `'1'` matches it and a filter on `'true'`
+     * does not. Elasticsearch would keep a JSON boolean as `true`/`false` in the `keyword` sub-field,
+     * letting a `'true'` filter match locally that finds nothing against Bifröst. Booleans inside
+     * list or object values are converted too.
+     *
+     * @param array<mixed> $values - a document, or a list or object value within one
+     * @return array<mixed> - the values with every boolean replaced by `1` or `0`
+     */
+    private function storedValues(array $values): array
+    {
+        return array_map(
+            fn (mixed $value): mixed => match (true) {
+                is_bool($value) => (int) $value,
+                is_array($value) => $this->storedValues($value),
+                default => $value,
+            },
+            $values,
+        );
     }
 
     /**
