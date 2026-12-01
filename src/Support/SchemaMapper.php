@@ -159,6 +159,22 @@ class SchemaMapper
     }
 
     /**
+     * The ES field a value facet on a field aggregates over for the given engine: the field itself when it
+     * is a keyword field or a configured non-text field, otherwise its `keyword` sub-field. A field or engine
+     * this configuration does not know gets the sub-field too, as Elasticsearch maps unknown strings as text.
+     */
+    public function aggregatableField(string $engine, string $field): string
+    {
+        if (in_array($field, $this->config()->get('keyword_fields'), true)) {
+            return $field;
+        }
+
+        $type = $this->configuredFieldType($engine, $field);
+
+        return $type === null || $type === self::TYPE_TEXT ? $field . self::KEYWORD_SUB_FIELD : $field;
+    }
+
+    /**
      * The ES field a value boost on a configured field matches its values against.
      *
      * @param string $engine - the Bifröst engine name the search targets
