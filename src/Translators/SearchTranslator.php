@@ -223,7 +223,7 @@ class SearchTranslator implements EndpointTranslator
             $body[self::ES_SOURCE] = $source;
         }
 
-        $aggs = $this->buildAggs($payload);
+        $aggs = $this->buildAggs($engine, $payload);
 
         if ($aggs) {
             $body[self::ES_AGGS] = $aggs;
@@ -307,10 +307,11 @@ class SearchTranslator implements EndpointTranslator
     /**
      * Translate the Bifröst `facets` block into ES `aggs`, keyed by field name.
      *
+     * @param string $engine - the Bifröst engine name the search targets
      * @param array<string, mixed> $payload
      * @return array<string, array<string, mixed>>
      */
-    private function buildAggs(array $payload): array
+    private function buildAggs(string $engine, array $payload): array
     {
         $facets = $payload[self::KEY_FACETS] ?? null;
 
@@ -322,7 +323,7 @@ class SearchTranslator implements EndpointTranslator
 
         foreach ($facets as $field => $requests) {
             foreach ((array) $requests as $request) {
-                $agg = $this->buildAgg((string) $field, (array) $request);
+                $agg = $this->buildAgg($engine, (string) $field, (array) $request);
 
                 if ($agg !== null) {
                     $aggs[(string) $field] = $agg;
@@ -334,10 +335,11 @@ class SearchTranslator implements EndpointTranslator
     }
 
     /**
+     * @param string $engine - the Bifröst engine name the search targets
      * @param array<string, mixed> $request
      * @return array<string, mixed>|null
      */
-    private function buildAgg(string $field, array $request): ?array
+    private function buildAgg(string $engine, string $field, array $request): ?array
     {
         $type = (string) ($request[self::KEY_TYPE] ?? self::FACET_TYPE_VALUE);
 
@@ -345,18 +347,19 @@ class SearchTranslator implements EndpointTranslator
             return $this->buildRangeAgg($field, $request);
         }
 
-        return $this->buildTermsAgg($field, $request);
+        return $this->buildTermsAgg($engine, $field, $request);
     }
 
     /**
+     * @param string $engine - the Bifröst engine name the search targets
      * @param array<string, mixed> $request
      * @return array<string, mixed>
      */
-    private function buildTermsAgg(string $field, array $request): array
+    private function buildTermsAgg(string $engine, string $field, array $request): array
     {
         return [
             self::ES_TERMS => [
-                self::ES_FIELD => $this->aggregatableField($field),
+                self::ES_FIELD => $this->aggregatableField($engine, $field),
                 self::KEY_SIZE => (int) ($request[self::KEY_SIZE] ?? self::DEFAULT_FACET_SIZE),
             ],
         ];
@@ -396,11 +399,15 @@ class SearchTranslator implements EndpointTranslator
     }
 
     /**
-     * Resolve the aggregatable ES field: text fields use their `.keyword`
-     * sub-field; known top-level keyword fields are aggregated on directly.
+     * The ES field a value facet on a field aggregates over: its type-appropriate field when a schema mapper
+     * is available, otherwise its `.keyword` sub-field unless it is a top-level keyword field.
      */
-    private function aggregatableField(string $field): string
+    private function aggregatableField(string $engine, string $field): string
     {
+        if ($this->schemaMapper !== null) {
+            return $this->schemaMapper->aggregatableField($engine, $field);
+        }
+
         $keywordFields = (array) SchemaMapper::config()->get('keyword_fields');
 
         if (in_array($field, $keywordFields, true)) {
@@ -731,12 +738,25 @@ class SearchTranslator implements EndpointTranslator
             $bucket = (array) $bucket;
 
             $data[] = [
-                'value' => $bucket[self::ES_KEY] ?? '',
+                'value' => $this->bucketValue($bucket[self::ES_KEY] ?? ''),
                 'count' => (int) ($bucket[self::ES_DOC_COUNT] ?? 0),
             ];
         }
 
         return $data;
+    }
+
+    /**
+     * A value bucket's key, with the whole-number float Elasticsearch gives a `double` field's key
+     * (`360.0`) returned as an integer (`360`).
+     */
+    private function bucketValue(mixed $key): mixed
+    {
+        if (is_float($key) && is_finite($key) && floor($key) === $key && abs($key) < PHP_INT_MAX) {
+            return (int) $key;
+        }
+
+        return $key;
     }
 
     /**
