@@ -31,15 +31,15 @@ query-suggestion, spelling-suggestion and synonyms.
 
 ## Installation
 
-This is a **private** module distributed over a Git (VCS) Composer repository. Add the
-repository to the consuming project's `composer.json`:
+This module is not on Packagist, so add its Git (VCS) repository to the consuming project's
+`composer.json`:
 
 ```json
 {
     "repositories": [
         {
             "type": "vcs",
-            "url": "git@github.com:satrun77/silverstripe-search-local-elastic.git"
+            "url": "https://github.com/silverstripeltd/silverstripe-search-local-elastic.git"
         }
     ]
 }
@@ -48,10 +48,6 @@ repository to the consuming project's `composer.json`:
 ```bash
 composer require --dev silverstripeltd/silverstripe-search-local-elastic:dev-main
 ```
-
-Because the repository is private, any environment that runs `composer install` (CI, other
-developers) needs Git access to it — an SSH deploy/user key or a GitHub token — the same as
-any other private Composer dependency in the project.
 
 ## Enabling
 
