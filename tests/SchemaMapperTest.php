@@ -67,6 +67,15 @@ class SchemaMapperTest extends SapphireTest
         $this->assertSame('trigram', $properties['title']['fields']['trigram']['analyzer']);
     }
 
+    public function testConfiguredKeywordIgnoreAboveReachesTheKeywordSubField(): void
+    {
+        Config::modify()->set(SchemaMapper::class, 'keyword_ignore_above', 8100);
+
+        $properties = $this->mapper()->indexDefinition(self::SUFFIX)['mappings']['properties'];
+
+        $this->assertSame(8100, $properties['title']['fields']['keyword']['ignore_above']);
+    }
+
     public function testDateAndNumberFields(): void
     {
         $properties = $this->mapper()->indexDefinition(self::SUFFIX)['mappings']['properties'];

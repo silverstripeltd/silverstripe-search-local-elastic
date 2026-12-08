@@ -120,6 +120,18 @@ Exact-match filters, sorts and value facets on a text field use its `keyword` su
 filter such as `Criterion::EQUAL` against `"Bay of Plenty"` matches the whole stored value
 while the field stays searchable as full text.
 
+The `keyword` sub-field holds values of up to 256 characters. A longer value stays searchable as
+full text, but drops out of value facets, exact-match filters and sorts. To keep longer values, raise
+the limit:
+
+```yaml
+SilverStripe\SearchLocalElastic\Support\SchemaMapper:
+  keyword_ignore_above: 8100
+```
+
+Keep it at 8100 or below. A value made of multi-byte characters can otherwise pass Lucene's
+32,766-byte limit on a single term, and fail to index.
+
 Nothing about the consuming project's schema is hardcoded. To make an identity/exact-match
 field (e.g. a tenancy or isolation field) map as `keyword`, configure it in the project:
 

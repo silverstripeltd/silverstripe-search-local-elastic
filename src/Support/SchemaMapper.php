@@ -41,8 +41,6 @@ class SchemaMapper
 
     private const string FILTER_ASCII_FOLDING = 'asciifolding';
 
-    private const int KEYWORD_IGNORE_ABOVE = 256;
-
     private const string KEYWORD_SUB_FIELD = '.keyword';
 
     private const string DEFAULT_DATE_SCALE = '30d';
@@ -64,6 +62,24 @@ class SchemaMapper
      * @var string[]
      */
     private static array $keyword_fields = [];
+
+    /**
+     * The longest text value, in characters, that is copied into a text field's `keyword`
+     * sub-field. Longer values stay searchable as full text, but drop out of value facets,
+     * exact-match filters and sorts. Raise it when a faceted or filtered field holds long
+     * values; above 8100, a value of multi-byte characters can pass Lucene's 32,766-byte
+     * term limit and fail to index:
+     *
+     * ```yaml
+     * ---
+     * Only:
+     *   classexists: 'SilverStripe\SearchLocalElastic\Support\SchemaMapper'
+     * ---
+     * SilverStripe\SearchLocalElastic\Support\SchemaMapper:
+     *   keyword_ignore_above: 8100
+     * ```
+     */
+    private static int $keyword_ignore_above = 256;
 
     /**
      * Proximity boost scales per field name, overriding every other scale for that field.
@@ -300,7 +316,7 @@ class SchemaMapper
         return [
             'type' => 'text',
             'fields' => [
-                'keyword' => ['type' => 'keyword', 'ignore_above' => self::KEYWORD_IGNORE_ABOVE],
+                'keyword' => ['type' => 'keyword', 'ignore_above' => $this->config()->get('keyword_ignore_above')],
                 'suggest' => ['type' => 'search_as_you_type'],
                 'trigram' => ['type' => 'text', 'analyzer' => self::ANALYZER_TRIGRAM],
             ],
