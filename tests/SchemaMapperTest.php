@@ -115,6 +115,19 @@ class SchemaMapperTest extends SapphireTest
         $this->assertSame('title', $mapper->exactMatchField('other-main', 'title'));
     }
 
+    public function testAggregatableFieldUsesTheKeywordSubFieldOfTextAndUnknownFieldsOnly(): void
+    {
+        Config::modify()->set(SchemaMapper::class, 'keyword_fields', ['category']);
+        $mapper = $this->mapper();
+
+        $this->assertSame('title.keyword', $mapper->aggregatableField('circleci-main', 'title'));
+        $this->assertSame('rank', $mapper->aggregatableField('circleci-main', 'rank'));
+        $this->assertSame('created', $mapper->aggregatableField('circleci-main', 'created'));
+        $this->assertSame('category', $mapper->aggregatableField('circleci-main', 'category'));
+        $this->assertSame('unknown.keyword', $mapper->aggregatableField('circleci-main', 'unknown'));
+        $this->assertSame('title.keyword', $mapper->aggregatableField('other-main', 'title'));
+    }
+
     public function testFieldsAreTextByDefaultWhenNoKeywordFieldsConfigured(): void
     {
         $properties = $this->mapper()->indexDefinition(self::SUFFIX)['mappings']['properties'];

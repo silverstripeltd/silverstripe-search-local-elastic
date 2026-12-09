@@ -114,7 +114,8 @@ field types guessed from the document, which a later `SearchConfigure` cannot ch
 
 Exact-match filters, sorts and value facets on a text field use its `keyword` sub-field, so a
 filter such as `Criterion::EQUAL` against `"Bay of Plenty"` matches the whole stored value
-while the field stays searchable as full text.
+while the field stays searchable as full text. Value facets on a number or date field aggregate on
+the field itself, and a whole-number facet value is returned as an integer.
 
 The `keyword` sub-field holds values of up to 256 characters. A longer value stays searchable as
 full text, but drops out of value facets, exact-match filters and sorts. To keep longer values, raise

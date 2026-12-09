@@ -318,6 +318,77 @@ class SearchFacetsTest extends SapphireTest
         );
     }
 
+    public function testValueFacetsAggregateOnTheFieldMatchingItsConfiguredType(): void
+    {
+        Config::modify()->set(IndexConfiguration::class, 'indexes', [
+            'main' => [
+                'includeClasses' => [
+                    \Page::class => [
+                        'fields' => [
+                            'title' => true,
+                            'rank' => ['options' => ['type' => 'number']],
+                            'tenant' => true,
+                        ],
+                    ],
+                ],
+            ],
+        ]);
+        Config::modify()->set(SchemaMapper::class, 'keyword_fields', ['tenant']);
+
+        $esBody = $this->translateAndCapture(
+            [
+                'query' => '',
+                'facets' => [
+                    'rank' => [['type' => 'value']],
+                    'title' => [['type' => 'value']],
+                    'mystery' => [['type' => 'value']],
+                    'tenant' => [['type' => 'value']],
+                ],
+            ],
+            new SchemaMapper(new IndexConfiguration('circleci')),
+        );
+
+        $this->assertSame('rank', $esBody['aggs']['rank']['terms']['field']);
+        $this->assertSame('title.keyword', $esBody['aggs']['title']['terms']['field']);
+        $this->assertSame('mystery.keyword', $esBody['aggs']['mystery']['terms']['field']);
+        $this->assertSame('tenant', $esBody['aggs']['tenant']['terms']['field']);
+    }
+
+    public function testWholeNumberFloatFacetKeysAreReturnedAsIntegers(): void
+    {
+        $mock = new MockHandler([
+            new GuzzleResponse(200, ['Content-Type' => 'application/json'], (string) json_encode([
+                'hits' => ['total' => ['value' => 0], 'hits' => []],
+                'aggregations' => [
+                    'rank' => [
+                        'buckets' => [
+                            ['key' => 360.0, 'doc_count' => 2],
+                            ['key' => 1.5, 'doc_count' => 1],
+                        ],
+                    ],
+                ],
+            ], JSON_PRESERVE_ZERO_FRACTION)),
+        ]);
+
+        $elasticClient = new ElasticClient(new GuzzleClient(['handler' => HandlerStack::create($mock), 'http_errors' => false]));
+        $httpFactory = new HttpFactory();
+        $responseFactory = new PsrResponseFactory($httpFactory, $httpFactory);
+        $translator = new SearchTranslator($responseFactory, $elasticClient);
+
+        $request = new Request(
+            'POST',
+            '/api/v1/circleci-main/search',
+            ['Content-Type' => 'application/json'],
+            (string) json_encode(['query' => '', 'facets' => ['rank' => [['type' => 'value']]]]),
+        );
+        $body = (string) $translator->translate(RequestRoute::fromRequest($request), $request)->getBody();
+
+        $data = json_decode($body, true)['facets']['rank'][0]['data'];
+
+        $this->assertSame(360, $data[0]['value']);
+        $this->assertSame(1.5, $data[1]['value']);
+    }
+
     public function testSnippetResultFieldBuildsHighlightClause(): void
     {
         $esBody = $this->translateAndCapture([
